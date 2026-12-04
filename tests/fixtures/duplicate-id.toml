@@ -1,0 +1,7 @@
+[[group]]
+id = "build"
+title = "Build and lints"
+
+[[group]]
+id = "build"
+title = "Tests"

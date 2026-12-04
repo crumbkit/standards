@@ -35,8 +35,9 @@ The group list defaults to this repository's `groups.toml`. The script needs
 only POSIX `sh` and `awk`.
 
 It exits 1 when a row's Group cell is empty, when a row names a group the
-list lacks, or when a table has an `ID` column and no `Group` column. Each
-message names the file, the line and the rule ID. It exits 2 when it cannot
+list lacks, or when a table has an `ID` column and no `Group` column. A row
+message names the file, the line and the rule ID. A missing-column message
+names the file and the table's header line. It exits 2 when it cannot
 read its arguments, the standard's profiles or a line of the group list.
 
 A standard's CI runs the script at a pinned commit of this repository. To

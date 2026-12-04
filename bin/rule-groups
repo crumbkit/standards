@@ -5,8 +5,9 @@
 # <standard-dir>/profiles/*.md whose header has an ID column. The group list
 # defaults to the groups.toml beside this script's bin/ folder.
 #
-# Exits 1, naming the file, line and ID, when a row's Group cell is empty or
-# names a group the list lacks, or when an ID table has no Group column.
+# Exits 1 when a row's Group cell is empty or names a group the list lacks,
+# naming the file, line and ID, or when an ID table has no Group column,
+# naming the file and the table's header line.
 # Exits 2 when the arguments, the profiles or the group list cannot be read.
 #
 # The group list reader is a small awk reader of a subset of TOML: comments,
@@ -33,14 +34,19 @@ if [ ! -r "$1" ]; then
   exit 2
 fi
 
-exec awk -v groups="$groups" '
+# The list path goes through the environment, because awk -v would read a
+# backslash in it as an escape and the path would no longer match FILENAME.
+export groups
+exec awk '
 function trim(s) {
   gsub(/^[ \t]+|[ \t]+$/, "", s)
   return s
 }
 # cells splits a table line into cell[1..n], keeping an escaped \| inside
-# its cell, and returns n.
+# its cell, and returns n. It first clears cell, so a row that stops early
+# leaves its missing cells empty and never keeps the values of the row above.
 function cells(line,    n, i, parts) {
+  split("", cell)
   gsub(/\\\|/, "\001", line)
   sub(/^[ \t]*\|/, "", line)
   sub(/\|[ \t]*$/, "", line)
@@ -60,7 +66,7 @@ function rowfail(msg) {
   printf "rule-groups: %s:%d: %s\n", FILENAME, FNR, msg > "/dev/stderr"
   status = 1
 }
-BEGIN { status = 0 }
+BEGIN { status = 0; groups = ENVIRON["groups"] }
 FILENAME == groups {
   if ($0 ~ /^[ \t]*(#.*)?$/) next
   if ($0 ~ /^\[\[group\]\][ \t]*$/) {
@@ -91,7 +97,7 @@ FNR == 1 { in_table = 0 }
       if (cell[i] == "ID") id_col = i
       if (cell[i] == "Group") group_col = i
     }
-    if (id_col && !group_col) rowfail("the table has an ID column but no Group column")
+    if (id_col && !group_col) rowfail("this table header has an ID column but no Group column")
     next
   }
   if (header) { header = 0; next }

@@ -82,35 +82,62 @@ check "a standard with no profiles exits 2" missing_profiles_fail
 
 default_list_is_the_repository_list() {
   run "$fixtures/known"
-  exits 0
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
 }
 check "the repository's groups.toml is the default list" \
   default_list_is_the_repository_list
 
-# The repository's own list.
-entries=$(grep -c '^\[\[group\]\]$' groups.toml)
-ids=$(sed -n 's/^id = "\(.*\)"$/\1/p' groups.toml)
-titles=$(sed -n 's/^title = "\(.*\)"$/\1/p' groups.toml)
+short_row_fails() {
+  run "$fixtures/short-row" "$groups"
+  exits 1 && says "base.md:6" && says "BASE-2"
+}
+check "a row that stops before its group cell exits 1 naming its id" \
+  short_row_fails
 
+full_row_prints() {
+  run "$fixtures/full-row" "$groups"
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "the same table with every group cell filled exits 0" full_row_prints
+
+duplicate_id_fails() {
+  run "$fixtures/known" "$fixtures/duplicate-id.toml"
+  exits 2 && says "duplicate-id.toml:6" && says "build"
+}
+check "a group id listed twice exits 2 naming the line" duplicate_id_fails
+
+missing_title_fails() {
+  run "$fixtures/known" "$fixtures/missing-title.toml"
+  exits 2 && says "missing-title.toml:5"
+}
+check "a group with no title exits 2 naming the group" missing_title_fails
+
+# A list whose path holds a backslash is still read as the list.
+odd=$(mktemp -d)
+mkdir "$odd/a\\b"
+cp "$groups" "$odd/a\\b/groups.toml"
+backslash_path_reads_the_list() {
+  run "$fixtures/known" "$odd/a\\b/groups.toml"
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "a list whose path holds a backslash is read as the list" \
+  backslash_path_reads_the_list
+rm -rf "$odd"
+
+# The repository's own list. The reader refuses a duplicate id or a missing
+# title, so these tests check only that it reads the list and its size.
 list_parses() {
   run "$fixtures/known" groups.toml
-  exits 0
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
 }
 check "the repository's groups.toml parses" list_parses
 
-ids_are_unique() {
-  [ "$(printf '%s\n' "$ids" | grep -c .)" -eq "$entries" ] &&
-    [ -z "$(printf '%s\n' "$ids" | sort | uniq -d)" ]
-}
-check "every group has one unique id" ids_are_unique
-
-titles_are_present() {
-  [ "$(printf '%s\n' "$titles" | grep -c .)" -eq "$entries" ]
-}
-check "every group has a title" titles_are_present
-
 list_is_short() {
-  [ "$entries" -le 20 ]
+  [ "$(grep -c '^\[\[group\]\]$' groups.toml)" -le 20 ]
 }
 check "the list holds at most 20 groups" list_is_short
 
