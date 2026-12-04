@@ -28,6 +28,6 @@ jobs:
           persist-credentials: false
       # shellcheck-py packages one shellcheck release, so the version is pinned.
       - name: shellcheck
-        run: pipx run --spec shellcheck-py==0.10.0.1 shellcheck bin/rule-groups tests/rule-groups.sh
+        run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups tests/rule-groups.sh
       - name: tests
         run: sh tests/rule-groups.sh
