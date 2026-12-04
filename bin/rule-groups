@@ -5,9 +5,10 @@
 # <standard-dir>/profiles/*.md whose header has an ID column. The group list
 # defaults to the groups.toml beside this script's bin/ folder.
 #
-# Exits 1 when a row's Group cell is empty or names a group the list lacks,
-# naming the file, line and ID, or when an ID table has no Group column,
-# naming the file and the table's header line.
+# Exits 1 when a row's ID cell is empty, naming the file and line, when a
+# row's Group cell is empty or names a group the list lacks, naming the file,
+# line and ID, or when an ID table has no Group column, naming the file and
+# the table's header line.
 # Exits 2 when the arguments, the profiles or the group list cannot be read.
 #
 # The group list reader is a small awk reader of a subset of TOML: comments,
@@ -23,6 +24,12 @@ if [ $# -lt 1 ] || [ $# -gt 2 ]; then
 fi
 standard=$1
 groups=${2:-$(dirname "$0")/../groups.toml}
+
+# awk reads an operand such as k=v/groups.toml as a variable assignment, so a
+# relative path holding an equals sign gets a ./ prefix, which awk reads as a
+# file. Other paths stay as given, so messages name them as the caller did.
+case $groups in /* | ./*) ;; *=*) groups=./$groups ;; esac
+case $standard in /* | ./*) ;; *=*) standard=./$standard ;; esac
 
 if [ ! -r "$groups" ]; then
   echo "rule-groups: cannot read the group list $groups" >&2
@@ -104,8 +111,9 @@ FNR == 1 { in_table = 0 }
   if (!id_col || !group_col) next
   n = cells($0)
   id = cell[id_col]
+  if (id == "") { rowfail("a row has an empty ID cell"); next }
   group = cell[group_col]
-  if (group ~ /^`.*`$/) group = substr(group, 2, length(group) - 2)
+  if (group ~ /^`.*`$/) group = trim(substr(group, 2, length(group) - 2))
   if (group == "") { rowfail(id " has an empty Group cell"); next }
   if (!(group in known)) { rowfail(id " names the group \"" group "\", which " groups " does not list"); next }
   print id, group

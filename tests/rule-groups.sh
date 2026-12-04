@@ -6,7 +6,8 @@
 # name, and the script exits 1 when any test fails.
 set -u
 cd "$(dirname "$0")/.." || exit 2
-script=bin/rule-groups
+root=$PWD
+script=$root/bin/rule-groups
 fixtures=tests/fixtures
 groups=$fixtures/groups.toml
 out=$(mktemp)
@@ -126,6 +127,48 @@ BASE-2 testing"
 check "a list whose path holds a backslash is read as the list" \
   backslash_path_reads_the_list
 rm -rf "$odd"
+
+# The twin of this test is full-row, the same table with BASE-2 in its ID cell.
+empty_id_fails() {
+  run "$fixtures/empty-id" "$groups"
+  exits 1 && says "base.md:6" && says "empty ID cell" && prints "BASE-1 build"
+}
+check "a row with an empty id cell exits 1 naming its line" empty_id_fails
+
+# The twin of this test is known, whose BASE-2 group sits in backticks.
+blank_group_fails() {
+  run "$fixtures/blank-group" "$groups"
+  exits 1 && says "base.md:6" && says "BASE-2 has an empty Group cell"
+}
+check "a group cell of backticks around a space exits 1 as empty" \
+  blank_group_fails
+
+# awk reads an operand such as k=v/groups.toml as a variable assignment, so
+# these tests run from a folder whose relative paths hold an equals sign.
+eq=$(mktemp -d)
+mkdir "$eq/k=v" "$eq/std=1"
+cp "$groups" "$eq/k=v/groups.toml"
+cp -R "$fixtures/known/profiles" "$eq/std=1/profiles"
+equals_list_path_reads_the_list() {
+  cd "$eq" || return 1
+  run "$root/$fixtures/known" k=v/groups.toml
+  cd "$root" || return 1
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "a relative list path holding an equals sign is read as the list" \
+  equals_list_path_reads_the_list
+
+equals_standard_path_reads_the_profiles() {
+  cd "$eq" || return 1
+  run std=1 "$root/$groups"
+  cd "$root" || return 1
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "a relative standard path holding an equals sign is read" \
+  equals_standard_path_reads_the_profiles
+rm -rf "$eq"
 
 # The repository's own list. The reader refuses a duplicate id or a missing
 # title, so these tests check only that it reads the list and its size.
