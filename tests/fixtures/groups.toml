@@ -1,0 +1,9 @@
+# A short list for the tests of bin/rule-groups.
+
+[[group]]
+id = "build"
+title = "Build and lints"
+
+[[group]]
+id = "testing"
+title = "Tests"
