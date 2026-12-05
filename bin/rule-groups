@@ -27,15 +27,15 @@ standard=$1
 groups=${2:-$(dirname "$0")/../groups.toml}
 
 # awk reads an operand such as k=v/groups.toml as a variable assignment
-# when the text before its first equals sign is a variable name, so such a
-# path gets a ./ prefix, which awk reads as a file. Other paths, such as
-# d/a=b, stay as given, so messages name them as the caller did.
-# The name characters are listed in full, because a range such as A-Z can
-# match other letters in some shells' locales.
-name_chars=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_
+# when the text before its first equals sign is a variable name, and awks
+# differ in which names they accept: macOS awk in a UTF-8 locale takes some
+# non-ASCII letters. So a relative path gets a ./ prefix, which awk reads as
+# a file, whenever the text before its first equals sign holds no slash.
+# Other paths, such as d/a=b, cannot be an assignment and stay as given, so
+# messages name them as the caller did.
 assignment_shaped() {
   case $1 in *=*) ;; *) return 1 ;; esac
-  case ${1%%=*} in '' | [0123456789]* | *[!$name_chars]*) return 1 ;; esac
+  case ${1%%=*} in */*) return 1 ;; esac
 }
 if assignment_shaped "$groups"; then groups=./$groups; fi
 if assignment_shaped "$standard"; then standard=./$standard; fi

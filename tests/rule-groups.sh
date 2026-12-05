@@ -164,7 +164,8 @@ eq=$(mktemp -d)
 mkdir -p "$eq/k=v" "$eq/std=1" "$eq/d/a=b"
 cp "$groups" "$eq/k=v/groups.toml"
 cp "$groups" "$eq/d/a=b/groups.toml"
-mkdir -p "$eq/d/s=1"
+mkdir -p "$eq/d/s=1" "$eq/ê=b"
+cp "$groups" "$eq/ê=b/groups.toml"
 cp -R "$fixtures/known/profiles" "$eq/d/s=1/profiles"
 cp -R "$fixtures/known/profiles" "$eq/std=1/profiles"
 equals_list_path_reads_the_list() {
@@ -221,20 +222,21 @@ BASE-2 testing"
 check "a standard path whose equals sign follows a slash is read" \
   plain_equals_standard_path_reads_the_profiles
 
-# A first name character outside ASCII never makes a path look like an
-# assignment, whatever the locale. The locale is set on the sh command
+# macOS awk in a UTF-8 locale reads an operand such as ê=b/groups.toml as
+# an assignment, so a path whose equals sign follows no slash gets a ./
+# prefix whatever its first character. The locale is set on the sh command
 # alone, because some shells keep a variable set before a function call.
-# This test tells the two pattern forms apart only where sh is bash.
-accented_list_path_is_named_as_given() {
+accented_list_path_reads_the_list() {
   cd "$eq" || return 1
-  LC_ALL=en_US.UTF-8 sh "$script" "$root/$fixtures/known" é=b/groups.toml \
+  LC_ALL=en_US.UTF-8 sh "$script" "$root/$fixtures/known" ê=b/groups.toml \
     >"$out" 2>"$err"
   status=$?
   cd "$root" || return 1
-  exits 2 && says "cannot read the group list é=b/groups.toml\$"
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
 }
-check "a list path starting with a non-ASCII letter is named as given" \
-  accented_list_path_is_named_as_given
+check "a list path starting with a non-ASCII letter is read as the list" \
+  accented_list_path_reads_the_list
 
 plain_equals_standard_path_is_named_as_given() {
   cd "$eq" || return 1
