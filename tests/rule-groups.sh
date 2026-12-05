@@ -143,11 +143,27 @@ blank_group_fails() {
 check "a group cell of backticks around a space exits 1 as empty" \
   blank_group_fails
 
+# The twin of this test is ticked-id, whose BASE-2 id sits in backticks.
+blank_id_fails() {
+  run "$fixtures/blank-id" "$groups"
+  exits 1 && says "base.md:6" && says "empty ID cell" && prints "BASE-1 build"
+}
+check "an id cell of backticks around a space exits 1 as empty" blank_id_fails
+
+ticked_id_prints_the_bare_id() {
+  run "$fixtures/ticked-id" "$groups"
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "an id cell in backticks prints the id without them" \
+  ticked_id_prints_the_bare_id
+
 # awk reads an operand such as k=v/groups.toml as a variable assignment, so
 # these tests run from a folder whose relative paths hold an equals sign.
 eq=$(mktemp -d)
-mkdir "$eq/k=v" "$eq/std=1"
+mkdir -p "$eq/k=v" "$eq/std=1" "$eq/d/a=b"
 cp "$groups" "$eq/k=v/groups.toml"
+cp "$groups" "$eq/d/a=b/groups.toml"
 cp -R "$fixtures/known/profiles" "$eq/std=1/profiles"
 equals_list_path_reads_the_list() {
   cd "$eq" || return 1
@@ -168,6 +184,39 @@ BASE-2 testing"
 }
 check "a relative standard path holding an equals sign is read" \
   equals_standard_path_reads_the_profiles
+
+# A relative path such as d/a=b holds an equals sign, but awk reads it as a
+# file because d/a is not a variable name, so the script leaves it as given
+# and its messages name it as the caller did.
+# The twin of the next test: the same shape of path, readable, is read.
+plain_equals_list_path_reads_the_list() {
+  cd "$eq" || return 1
+  run "$root/$fixtures/known" d/a=b/groups.toml
+  cd "$root" || return 1
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "a list path whose equals sign follows a slash is read as the list" \
+  plain_equals_list_path_reads_the_list
+
+plain_equals_list_path_is_named_as_given() {
+  cd "$eq" || return 1
+  run "$root/$fixtures/known" k/a=b/groups.toml
+  cd "$root" || return 1
+  exits 2 && says "cannot read the group list k/a=b/groups.toml\$"
+}
+check "a list path whose equals sign follows a slash is named as given" \
+  plain_equals_list_path_is_named_as_given
+
+plain_equals_standard_path_is_named_as_given() {
+  cd "$eq" || return 1
+  run s/t=1 "$root/$groups"
+  cd "$root" || return 1
+  exits 2 && says "rule-groups: s/t=1 has no profiles"
+}
+check "a standard path whose equals sign follows a slash is named as given" \
+  plain_equals_standard_path_is_named_as_given
+
 rm -rf "$eq"
 
 # The repository's own list. The reader refuses a duplicate id or a missing

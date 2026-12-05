@@ -24,7 +24,8 @@ without backticks.
 ## Checking a standard
 
 `bin/rule-groups` reads every table in a standard's `profiles/*.md` whose
-header has an `ID` column, and prints one `<id> <group>` line per row:
+header has an `ID` column, and prints one `<id> <group>` line per row. An
+ID cell may sit in backticks, which the printed id leaves out:
 
 ```sh
 bin/rule-groups ../rust-standards
