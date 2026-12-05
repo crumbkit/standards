@@ -5,6 +5,7 @@
 # <standard-dir>/profiles/*.md whose header has an ID column. The group list
 # defaults to the groups.toml beside this script's bin/ folder.
 #
+# A row's ID and Group cells may sit in backticks, which the script strips.
 # Exits 1 when a row's ID cell is empty, naming the file and line, when a
 # row's Group cell is empty or names a group the list lacks, naming the file,
 # line and ID, or when an ID table has no Group column, naming the file and
@@ -25,11 +26,19 @@ fi
 standard=$1
 groups=${2:-$(dirname "$0")/../groups.toml}
 
-# awk reads an operand such as k=v/groups.toml as a variable assignment, so a
-# relative path holding an equals sign gets a ./ prefix, which awk reads as a
-# file. Other paths stay as given, so messages name them as the caller did.
-case $groups in /* | ./*) ;; *=*) groups=./$groups ;; esac
-case $standard in /* | ./*) ;; *=*) standard=./$standard ;; esac
+# awk reads an operand such as k=v/groups.toml as a variable assignment
+# when the text before its first equals sign is a variable name, and awks
+# differ in which names they accept: macOS awk in a UTF-8 locale takes some
+# non-ASCII letters. So a relative path gets a ./ prefix, which awk reads as
+# a file, whenever the text before its first equals sign holds no slash.
+# Other paths, such as d/a=b, cannot be an assignment and stay as given, so
+# messages name them as the caller did.
+assignment_shaped() {
+  case $1 in *=*) ;; *) return 1 ;; esac
+  case ${1%%=*} in */*) return 1 ;; esac
+}
+if assignment_shaped "$groups"; then groups=./$groups; fi
+if assignment_shaped "$standard"; then standard=./$standard; fi
 
 if [ ! -r "$groups" ]; then
   echo "rule-groups: cannot read the group list $groups" >&2
@@ -111,6 +120,7 @@ FNR == 1 { in_table = 0 }
   if (!id_col || !group_col) next
   n = cells($0)
   id = cell[id_col]
+  if (id ~ /^`.*`$/) id = trim(substr(id, 2, length(id) - 2))
   if (id == "") { rowfail("a row has an empty ID cell"); next }
   group = cell[group_col]
   if (group ~ /^`.*`$/) group = trim(substr(group, 2, length(group) - 2))
