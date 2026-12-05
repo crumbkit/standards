@@ -222,10 +222,14 @@ check "a standard path whose equals sign follows a slash is read" \
   plain_equals_standard_path_reads_the_profiles
 
 # A first name character outside ASCII never makes a path look like an
-# assignment, whatever the locale.
+# assignment, whatever the locale. The locale is set on the sh command
+# alone, because some shells keep a variable set before a function call.
+# This test tells the two pattern forms apart only where sh is bash.
 accented_list_path_is_named_as_given() {
   cd "$eq" || return 1
-  LC_ALL=en_US.UTF-8 run "$root/$fixtures/known" é=b/groups.toml
+  LC_ALL=en_US.UTF-8 sh "$script" "$root/$fixtures/known" é=b/groups.toml \
+    >"$out" 2>"$err"
+  status=$?
   cd "$root" || return 1
   exits 2 && says "cannot read the group list é=b/groups.toml\$"
 }
