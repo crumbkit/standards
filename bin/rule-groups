@@ -5,6 +5,7 @@
 # <standard-dir>/profiles/*.md whose header has an ID column. The group list
 # defaults to the groups.toml beside this script's bin/ folder.
 #
+# A row's ID and Group cells may sit in backticks, which the script strips.
 # Exits 1 when a row's ID cell is empty, naming the file and line, when a
 # row's Group cell is empty or names a group the list lacks, naming the file,
 # line and ID, or when an ID table has no Group column, naming the file and
@@ -29,9 +30,12 @@ groups=${2:-$(dirname "$0")/../groups.toml}
 # when the text before its first equals sign is a variable name, so such a
 # path gets a ./ prefix, which awk reads as a file. Other paths, such as
 # d/a=b, stay as given, so messages name them as the caller did.
+# The name characters are listed in full, because a range such as A-Z can
+# match other letters in some shells' locales.
+name_chars=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_
 assignment_shaped() {
   case $1 in *=*) ;; *) return 1 ;; esac
-  case ${1%%=*} in '' | [0-9]* | *[!A-Za-z0-9_]*) return 1 ;; esac
+  case ${1%%=*} in '' | [0123456789]* | *[!$name_chars]*) return 1 ;; esac
 }
 if assignment_shaped "$groups"; then groups=./$groups; fi
 if assignment_shaped "$standard"; then standard=./$standard; fi

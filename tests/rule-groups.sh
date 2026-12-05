@@ -164,6 +164,8 @@ eq=$(mktemp -d)
 mkdir -p "$eq/k=v" "$eq/std=1" "$eq/d/a=b"
 cp "$groups" "$eq/k=v/groups.toml"
 cp "$groups" "$eq/d/a=b/groups.toml"
+mkdir -p "$eq/d/s=1"
+cp -R "$fixtures/known/profiles" "$eq/d/s=1/profiles"
 cp -R "$fixtures/known/profiles" "$eq/std=1/profiles"
 equals_list_path_reads_the_list() {
   cd "$eq" || return 1
@@ -207,6 +209,28 @@ plain_equals_list_path_is_named_as_given() {
 }
 check "a list path whose equals sign follows a slash is named as given" \
   plain_equals_list_path_is_named_as_given
+
+# The twin of the next test: the same shape of path, readable, is read.
+plain_equals_standard_path_reads_the_profiles() {
+  cd "$eq" || return 1
+  run d/s=1 "$root/$groups"
+  cd "$root" || return 1
+  exits 0 && prints "BASE-1 build
+BASE-2 testing"
+}
+check "a standard path whose equals sign follows a slash is read" \
+  plain_equals_standard_path_reads_the_profiles
+
+# A first name character outside ASCII never makes a path look like an
+# assignment, whatever the locale.
+accented_list_path_is_named_as_given() {
+  cd "$eq" || return 1
+  LC_ALL=en_US.UTF-8 run "$root/$fixtures/known" é=b/groups.toml
+  cd "$root" || return 1
+  exits 2 && says "cannot read the group list é=b/groups.toml\$"
+}
+check "a list path starting with a non-ASCII letter is named as given" \
+  accented_list_path_is_named_as_given
 
 plain_equals_standard_path_is_named_as_given() {
   cd "$eq" || return 1
