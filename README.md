@@ -5,6 +5,11 @@ This repository holds what crumbkit's language standards share:
 [typescript-standards](https://github.com/crumbkit/typescript-standards) and
 [swift-standards](https://github.com/crumbkit/swift-standards).
 
+It also holds the standard `repo-standards`, whose rules apply to every
+crumbkit repository whatever its language. Its one rule, REPO-1, holds each
+file named AGENTS.md to at most 200 words.
+[adoption.md](adoption.md) says how a repository adopts it.
+
 Each rule in a language standard belongs to one concern group, such as the
 language version a project pins. Tools that report on rules can then show a
 concern across every language.
@@ -45,11 +50,19 @@ read its arguments, the standard's profiles or a line of the group list.
 A standard's CI runs the script at a pinned commit of this repository. To
 use a new group, add it here first, then move the standard's pin.
 
+## The standard repo-standards
+
+[profiles/repo.md](profiles/repo.md) lists its rules, each with its
+concern group from groups.toml, and
+[profiles/limits.toml](profiles/limits.toml) declares REPO-1's word limit.
+trew's `scripts/write-index` reads both into an adopter's index.
+
 ## Tests
 
 ```sh
 sh tests/rule-groups.sh
-shellcheck bin/rule-groups tests/rule-groups.sh
+sh tests/repo-standards.sh
+shellcheck bin/rule-groups tests/rule-groups.sh tests/repo-standards.sh
 ```
 
 ## Licence

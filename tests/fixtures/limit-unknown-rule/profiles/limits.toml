@@ -1,0 +1,6 @@
+# Its one limit names REPO-2, which the profile does not list.
+
+[[limit]]
+rule = "REPO-2"
+files = "AGENTS.md"
+max_words = 200

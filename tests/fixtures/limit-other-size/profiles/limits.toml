@@ -1,0 +1,6 @@
+# Its one limit holds AGENTS.md to 300 words, not 200.
+
+[[limit]]
+rule = "REPO-1"
+files = "AGENTS.md"
+max_words = 300
