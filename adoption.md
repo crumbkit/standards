@@ -22,6 +22,12 @@ Commit `standards/repo-standards.toml` in the adopting repository. It
 holds REPO-1, its group and its limit of 200 words. To take a later commit
 of this repository, run the script again with that commit.
 
+The repository's other indexes, such as that of rust-standards, name the
+commit of this repository they read the groups from. Write them again with
+the same `standards=<commit>`, keeping each standard's own commit. Until
+every index names one commit, `trew validate` warns that the report names
+no commit of the set.
+
 ## 2. Commit the adoption map
 
 Commit `repo-standards.toml` at the repository's root:
