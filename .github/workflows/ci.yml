@@ -43,3 +43,17 @@ jobs:
           persist-credentials: false
       - run: sh tests/rule-groups.sh
       - run: sh tests/repo-standards.sh
+
+  # trew's judgement of standards.toml, whose one rule, REPO-1, holds each
+  # AGENTS.md to at most 200 words (repo-standards.toml). The reusable
+  # workflow runs `trew validate` and `trew report --gate`, which fails when
+  # a rule is failing or not_readable, and uploads nothing. It runs on each
+  # pull request, and the ruleset requires its check, `standards /
+  # compliance`.
+  standards:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read # The reusable workflow's actions/checkout reads the repository.
+    uses: crumbkit/trew/.github/workflows/compliance.yml@cd60456f7be7be10003c1bc1c2ecb1e9f4304a57 # v0.4.0
+    with:
+      gate: true
