@@ -1,0 +1,7 @@
+# The twin of limit-unknown-rule and limit-other-size: its one limit binds
+# REPO-1, which the profile lists, to 200 words of AGENTS.md.
+
+[[limit]]
+rule = "REPO-1"
+files = "AGENTS.md"
+max_words = 200

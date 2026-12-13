@@ -1,0 +1,7 @@
+# The word limits of the standard repo-standards. trew's scripts/write-index
+# copies each [[limit]] into an adopter's index, and `trew report` judges it.
+
+[[limit]]
+rule = "REPO-1"
+files = "AGENTS.md"
+max_words = 200
