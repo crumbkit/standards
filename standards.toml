@@ -1,0 +1,15 @@
+# standards's own standards, which trew reads in the `standards` job of
+# .github/workflows/ci.yml. This repository holds a standard for other repositories
+# and adopts only crumbkit/standards' repo-standards for itself.
+# https://github.com/crumbkit/trew/blob/v0.4.0/docs/standards-toml.md
+# describes this file and the index.
+schema = "trew/standards/v1"
+repository = "crumbkit/standards"
+set = "crumbkit/standards"
+
+# crumbkit/standards' repo-standards, whose REPO-1 holds each AGENTS.md to
+# at most 200 words. standards/repo-standards.toml is its index, which
+# trew's scripts/write-index writes from crumbkit/standards' commit.
+[[adopt]]
+file = "repo-standards.toml"
+index = "standards/repo-standards.toml"
