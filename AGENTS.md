@@ -18,6 +18,7 @@
 ```sh
 sh tests/rule-groups.sh
 sh tests/repo-standards.sh
-shellcheck bin/rule-groups tests/rule-groups.sh tests/repo-standards.sh
+sh tests/compliance-results.sh
+shellcheck bin/rule-groups scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 ```

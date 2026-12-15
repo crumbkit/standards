@@ -1,7 +1,9 @@
-# standards's own standards, which trew reads in the `standards` job of
-# .github/workflows/ci.yml. This repository holds a standard for other repositories
-# and adopts only crumbkit/standards' repo-standards for itself.
-# https://github.com/crumbkit/trew/blob/v0.4.0/docs/standards-toml.md
+# standards's own standards, which trew reads in the `standards` and
+# `compliance` jobs of .github/workflows/ci.yml. `compliance` uploads trew's
+# report of this file from every run of ci.yml on main that is not a pull
+# request. This repository holds a standard for other repositories and
+# adopts only crumbkit/standards' repo-standards for itself.
+# https://github.com/crumbkit/trew/blob/v0.6.0/docs/standards-toml.md
 # describes this file and the index.
 schema = "trew/standards/v1"
 repository = "crumbkit/standards"
@@ -13,3 +15,21 @@ set = "crumbkit/standards"
 [[adopt]]
 file = "repo-standards.toml"
 index = "standards/repo-standards.toml"
+
+# The jobs of .github/workflows/ci.yml that test this repository, as one
+# result, which the report counts in the concern group Tests. CI's `results`
+# job gives each case its job's result through
+# scripts/compliance-results.sh. A job that joins them gets a case here, a
+# name in the script's `jobs` and a place in the `results` job's `needs`,
+# and it runs on the daily schedule too, because that run uploads a report.
+# The adopted index titles no concern group `testing`, so the [[group]]
+# below sets its title, which keeps the suite in the Tests row on the
+# compliance page.
+[[group]]
+name = "testing"
+title = "Tests"
+
+[[suite]]
+name = "gates"
+groups = ["testing"]
+cases = ["shellcheck", "tests", "template"]
