@@ -1,9 +1,14 @@
 # Adopting repo-standards
 
 `repo-standards` is the standard this repository holds in
-[profiles/](profiles/). Its one rule, REPO-1 in the group `size`, holds
-each file named AGENTS.md to at most 200 words. trew 0.4.0 or newer judges
-it in a repository's pull requests.
+[profiles/](profiles/). REPO-1, in the group `size`, holds each file named
+AGENTS.md to at most 200 words. trew 0.4.0 or newer judges it in a
+repository's pull requests.
+
+REPO-2 to REPO-5, in the group `dependencies`, set how Dependabot keeps the
+repository's dependencies current. trew 0.6.0 or newer judges REPO-2,
+REPO-3 and the file part of REPO-4 from `.github/dependabot.yml` and the
+files git tracks. The settings part of REPO-4 and REPO-5 are review rules.
 
 This repository has no tags. An adopter pins a commit of it: the commit of
 `main` that the adopter reviewed.
@@ -19,8 +24,10 @@ scripts/write-index standards=<commit> repo-standards=<commit> \
 ```
 
 Commit `standards/repo-standards.toml` in the adopting repository. It
-holds REPO-1, its group and its limit of 200 words. To take a later commit
-of this repository, run the script again with that commit.
+holds the rules and their groups, REPO-1's limit of 200 words, and the
+Dependabot checks with the list of ecosystems from
+[profiles/dependabot.toml](profiles/dependabot.toml). To take a later
+commit of this repository, run the script again with that commit.
 
 The repository's other indexes, such as that of rust-standards, name the
 commit of this repository they read the groups from. Write them again with
@@ -39,7 +46,31 @@ schema = "repo-standards/adoption/v1"
 rule = "REPO-1"
 owners = ["AGENTS.md"]
 checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.yml, on every pull request"]
+
+[[binding]]
+rule = "REPO-2"
+owners = [".github/dependabot.yml"]
+checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.yml, on every pull request"]
+
+[[binding]]
+rule = "REPO-3"
+owners = [".github/dependabot.yml"]
+checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.yml, on every pull request"]
+
+[[binding]]
+rule = "REPO-4"
+owners = [".github/dependabot.yml", "the repository's Advanced Security settings"]
+checks = ["`trew report --gate` checks the security groups; a review checks the settings"]
+
+[[binding]]
+rule = "REPO-5"
+owners = ["whoever merges a Dependabot security-update pull request"]
+checks = ["review"]
 ```
+
+A repository that adopts REPO-1 alone binds only REPO-1, and lists the
+other rules under standards.toml's `[[not_applicable]]` or `[[opt_out]]`
+with a reason.
 
 The limit covers every file named AGENTS.md that git tracks in the map's
 folder and every folder under it, so a map at the root covers the whole
@@ -72,6 +103,53 @@ standards:
 0.3.0 and older refuse an index that holds a limit, so a repository that
 already calls compliance.yml at an older commit moves it in the same pull
 request.
+
+## 5. Write .github/dependabot.yml
+
+Copy [templates/dependabot.yml](templates/dependabot.yml). Keep one entry
+for each ecosystem that the repository's files imply, and set each
+entry's `directory` to the folder they imply it in. `trew report` names
+each ecosystem and folder that has no entry. An ecosystem that GitHub
+offers security updates for keeps its `<ecosystem>-security` group; one
+that GitHub does not, such as `docker`, has none.
+
+Check the file against the Dependabot configuration schema before you
+push it:
+
+```sh
+check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
+```
+
+## 6. Turn on Dependabot alerts and security updates
+
+The file cannot turn these on. The owner turns on Dependabot alerts and
+Dependabot security updates in the repository's Advanced Security
+settings. Both are on when these print `204` and `enabled`:
+
+```sh
+gh api -i repos/<owner>/<repo>/vulnerability-alerts | head -n 1
+gh api repos/<owner>/<repo> --jq .security_and_analysis.dependabot_security_updates.status
+```
+
+GitHub's `cooldown` and schedule apply only to version updates, so a
+security update opens as soon as an alert is raised. REPO-5 holds its
+merge until the release it moves to is 24 hours old.
+
+## When a file implies an ecosystem that needs no updates
+
+A test fixture or a template can hold a file such as `Cargo.toml` that
+no build uses. Ask the owner for an exception, and put it in the adoption
+map:
+
+```toml
+[[exception]]
+rule = "REPO-2"
+paths = ["tests/fixtures"]
+reason = "The fixtures are inputs to the tests, and nothing builds them."
+```
+
+Each entry of `paths` is a file or a folder, from the map's folder. trew
+leaves out the files it names and every file under the folders it names.
 
 ## When AGENTS.md is too long
 

@@ -1,0 +1,24 @@
+[[dependabot]]
+rule = "REPO-2"
+check = "ecosystems"
+
+[[dependabot]]
+rule = "REPO-3"
+check = "version-updates"
+interval = "weekly"
+cooldown_days = 7
+
+[[dependabot]]
+rule = "REPO-9"
+check = "security-updates"
+
+[[ecosystem]]
+name = "cargo"
+files = ["Cargo.toml", "Cargo.lock"]
+roots = ["Cargo.lock"]
+security = true
+
+[[ecosystem]]
+name = "docker"
+files = ["Dockerfile", "*.Dockerfile"]
+security = false
