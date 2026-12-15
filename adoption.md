@@ -15,8 +15,8 @@ This repository has no tags. An adopter pins a commit of it: the commit of
 
 ## 1. Commit the index
 
-Run trew's `scripts/write-index` from a clone of crumbkit/trew, naming the
-same commit of this repository twice:
+Run `scripts/write-index` from a clone of crumbkit/trew at tag v0.6.0 or
+a newer tag, naming the same commit of this repository twice:
 
 ```sh
 scripts/write-index standards=<commit> repo-standards=<commit> \
@@ -99,10 +99,11 @@ standards:
     gate: true
 ```
 
-`<commit>` is the commit of trew's tag v0.4.0 or of a newer tag. trew
-0.3.0 and older refuse an index that holds a limit, so a repository that
-already calls compliance.yml at an older commit moves it in the same pull
-request.
+`<commit>` is the commit of trew's tag v0.6.0 or of a newer tag. The
+script in step 1 writes every index as `trew/index/v4`, and trew 0.5.0
+and older refuse that version. A repository that already calls
+compliance.yml at an older commit therefore moves it to trew 0.6.0 or
+newer in the same pull request that commits the rewritten indexes.
 
 ## 5. Write .github/dependabot.yml
 
