@@ -1,5 +1,5 @@
-# Runs the tests of bin/rule-groups and of the standard repo-standards, and
-# shellchecks the scripts.
+# Runs the tests of bin/rule-groups and of the standard repo-standards,
+# shellchecks the scripts, and checks the Dependabot template.
 name: CI
 
 on:
@@ -43,6 +43,20 @@ jobs:
           persist-credentials: false
       - run: sh tests/rule-groups.sh
       - run: sh tests/repo-standards.sh
+
+  # templates/dependabot.yml against the Dependabot configuration schema
+  # that check-jsonschema ships (SchemaStore's dependabot-2.0.json).
+  # check-jsonschema is pinned, so the schema it ships is too.
+  template:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # actions/checkout reads the repository.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx run --spec check-jsonschema==0.40.0 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 
   # trew's judgement of standards.toml, whose one rule, REPO-1, holds each
   # AGENTS.md to at most 200 words (repo-standards.toml). The reusable

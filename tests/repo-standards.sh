@@ -58,12 +58,123 @@ limit() {
   status=$?
 }
 
+# ecosystems <standard-dir> checks <standard-dir>/profiles/dependabot.toml:
+# every [[dependabot]] names a rule of the standard's profiles and one of the
+# checks ecosystems, version-updates and security-updates, each check once,
+# and version-updates sets interval and cooldown_days; every [[ecosystem]]
+# has a name no other entry has, a non-empty `files` and a `security` of
+# true or false, and no key outside name, files, roots, unless and security.
+# It prints "<name> <security>" for each ecosystem in $out, and keeps its
+# exit status in $status and its message in $err. The reader takes the
+# subset of TOML that dependabot.toml uses: comments, blank lines, the two
+# table headers, and single-line strings, integers, booleans and arrays of
+# strings.
+ecosystems() {
+  sh bin/rule-groups "$1" >"$out" 2>"$err" || { status=2; return; }
+  cp "$out" "$out.ids"
+  awk '
+    function fail(message) { printf "%s\n", message; bad = 1 }
+    function value(line) { sub(/^[a-z_-]+ = /, "", line); return line }
+    function close_table() {
+      if (table == "dependabot") {
+        if (!(rule in ids)) fail(file ": the dependabot check at line " start " names the rule \"" rule "\", which the profiles lack")
+        if (check != "ecosystems" && check != "version-updates" && check != "security-updates") fail(file ": the dependabot check at line " start " has check \"" check "\", not ecosystems, version-updates or security-updates")
+        if (check in checks) fail(file ": the check " check " is named twice")
+        checks[check] = 1
+        if (check == "version-updates" && (interval == "" || cooldown == "")) fail(file ": the version-updates check at line " start " lacks interval or cooldown_days")
+      }
+      if (table == "ecosystem") {
+        if (name == "") fail(file ": the ecosystem at line " start " has no name")
+        else if (name in names) fail(file ": the ecosystem " name " is listed twice")
+        if (files == "" || files == "[]") fail(file ": the ecosystem " name " at line " start " has no files")
+        if (security != "true" && security != "false") fail(file ": the ecosystem " name " at line " start " has no security of true or false")
+        names[name] = 1
+        listed[++count] = name " " security
+      }
+      table = ""; rule = ""; check = ""; interval = ""; cooldown = ""
+      name = ""; files = ""; security = ""
+    }
+    FILENAME != file { ids[$1] = 1; next }
+    /^[ \t]*(#.*)?$/ { next }
+    /^\[\[dependabot\]\][ \t]*$/ { close_table(); table = "dependabot"; start = FNR; next }
+    /^\[\[ecosystem\]\][ \t]*$/ { close_table(); table = "ecosystem"; start = FNR; next }
+    table == "dependabot" && /^rule = "[^"]*"$/ { rule = value($0); gsub(/"/, "", rule); next }
+    table == "dependabot" && /^check = "[^"]*"$/ { check = value($0); gsub(/"/, "", check); next }
+    table == "dependabot" && /^interval = "[a-z]+"$/ { interval = value($0); next }
+    table == "dependabot" && /^cooldown_days = [0-9]+$/ { cooldown = value($0); next }
+    table == "ecosystem" && /^name = "[a-z0-9-]+"$/ { name = value($0); gsub(/"/, "", name); next }
+    table == "ecosystem" && /^files = \[("[^"]+"(, "[^"]+")*)?\]$/ { files = value($0); next }
+    table == "ecosystem" && /^(roots|unless) = \["[^"]+"(, "[^"]+")*\]$/ { next }
+    table == "ecosystem" && /^security = (true|false)$/ { security = value($0); next }
+    { fail(FILENAME ":" FNR ": cannot read this line") }
+    END {
+      close_table()
+      for (i = 1; i <= count; i++) print listed[i] > "/dev/stderr"
+      exit bad
+    }
+  ' file="$1/profiles/dependabot.toml" "$out.ids" "$1/profiles/dependabot.toml" >"$err" 2>"$out"
+  status=$?
+  rm -f "$out.ids"
+}
+
+# template <standard-dir> checks <standard-dir>/templates/dependabot.yml
+# against the ecosystem list that `ecosystems` printed to $out: every entry
+# names a listed ecosystem, checks weekly, waits 7 days, has one group whose
+# patterns are ["*"] and no applies-to, and has a group with applies-to:
+# security-updates exactly when its ecosystem's security is true. It keeps
+# its exit status in $status and its message in $err. The reader takes the
+# shape of the template: two-space indents, one key per line, and a
+# version group's patterns on one line.
+template() {
+  ecosystems "$1"
+  [ "$status" -eq 0 ] || return
+  awk '
+    function fail(message) { printf "%s\n", message; bad = 1 }
+    function close_group() {
+      if (group == "") return
+      if (star && security_group) secure++
+      else if (star) plain++
+      group = ""; star = 0; security_group = 0
+    }
+    function close_entry() {
+      close_group()
+      if (entry == "") return
+      if (!(entry in security)) fail(file ": the entry " entry " names an ecosystem that dependabot.toml does not list")
+      if (!weekly) fail(file ": the entry " entry " does not check weekly")
+      if (!cooled) fail(file ": the entry " entry " has no cooldown of default-days: 7")
+      if (plain != 1) fail(file ": the entry " entry " has " plain + 0 " version groups whose patterns are [\"*\"], not 1")
+      if (security[entry] == "true" && secure != 1) fail(file ": the entry " entry " has " secure + 0 " security-updates groups, not 1")
+      if (security[entry] == "false" && secure != 0) fail(file ": the entry " entry " has a security-updates group, and GitHub offers no security updates for " entry)
+      entry = ""; weekly = 0; cooled = 0; plain = 0; secure = 0; entries++
+    }
+    FILENAME != file { security[$1] = $2; next }
+    { sub(/[ \t]+#.*$/, "") }
+    /^  - package-ecosystem: / { close_entry(); entry = $3; next }
+    /^      interval: weekly$/ { weekly = 1; next }
+    /^      default-days: 7$/ { cooled = 1; next }
+    /^      [a-z][a-z-]*:$/ { close_group(); group = $1; next }
+    /^        applies-to: security-updates$/ { security_group = 1; next }
+    /^        applies-to: version-updates$/ { next }
+    /^        patterns: \["\*"\]$/ { star = 1; next }
+    END {
+      close_entry()
+      if (!entries) fail(file ": no entry names a package-ecosystem")
+      exit bad
+    }
+  ' file="$1/templates/dependabot.yml" "$out" "$1/templates/dependabot.yml" >"$err"
+  status=$?
+}
+
 profile_names_repo_1_in_size() {
   sh bin/rule-groups . >"$out" 2>"$err"
   status=$?
-  exits 0 && prints "REPO-1 size"
+  exits 0 && prints "REPO-1 size
+REPO-2 dependencies
+REPO-3 dependencies
+REPO-4 dependencies
+REPO-5 dependencies"
 }
-check "the profile's one rule is REPO-1 in the group size" \
+check "the profile holds REPO-1 in size and REPO-2 to REPO-5 in dependencies" \
   profile_names_repo_1_in_size
 
 limit_holds_agents_md_to_200_words() {
@@ -92,6 +203,90 @@ other_size_fails() {
   exits 1 && says "300"
 }
 check "a limit other than 200 words fails naming its size" other_size_fails
+
+ecosystems_list_every_value() {
+  ecosystems .
+  exits 0 && [ "$(wc -l <"$out")" -eq 34 ] &&
+    grep -qx "cargo true" "$out" && grep -qx "docker false" "$out" &&
+    grep -qx "github-actions true" "$out" && grep -qx "uv true" "$out"
+}
+check "dependabot.toml lists the 34 package-ecosystem values with their security" \
+  ecosystems_list_every_value
+
+checks_name_repo_2_to_4() {
+  ecosystems .
+  exits 0 &&
+    grep -q '^rule = "REPO-2"' profiles/dependabot.toml &&
+    grep -q '^rule = "REPO-3"' profiles/dependabot.toml &&
+    grep -q '^rule = "REPO-4"' profiles/dependabot.toml &&
+    grep -q '^interval = "weekly"' profiles/dependabot.toml &&
+    grep -q '^cooldown_days = 7' profiles/dependabot.toml
+}
+check "dependabot.toml checks REPO-2 to REPO-4, weekly with a 7-day cooldown" \
+  checks_name_repo_2_to_4
+
+template_meets_repo_3_and_4() {
+  template .
+  exits 0
+}
+check "the template meets REPO-3 and the file part of REPO-4" \
+  template_meets_repo_3_and_4
+
+# The twin of the dependabot.toml and template refusals below: a list of two
+# ecosystems, three checks of REPO-2 to REPO-4, and a template that meets
+# them.
+dependabot_known_passes() {
+  template "$fixtures/dependabot-known"
+  exits 0
+}
+check "a list and template that meet the checks pass" dependabot_known_passes
+
+dependabot_unknown_rule_fails() {
+  ecosystems "$fixtures/dependabot-unknown-rule"
+  exits 1 && says "REPO-9"
+}
+check "a dependabot check of a rule the profile lacks fails naming the rule" \
+  dependabot_unknown_rule_fails
+
+dependabot_twice_listed_fails() {
+  ecosystems "$fixtures/dependabot-twice-listed"
+  exits 1 && says "cargo is listed twice"
+}
+check "an ecosystem listed twice fails naming it" dependabot_twice_listed_fails
+
+dependabot_no_files_fails() {
+  ecosystems "$fixtures/dependabot-no-files"
+  exits 1 && says "cargo at line" && says "no files"
+}
+check "an ecosystem without files fails naming it" dependabot_no_files_fails
+
+dependabot_unknown_key_fails() {
+  ecosystems "$fixtures/dependabot-unknown-key"
+  exits 1 && says "dependabot.toml:.*cannot read this line"
+}
+check "an ecosystem key the list does not take fails naming its line" \
+  dependabot_unknown_key_fails
+
+template_no_cooldown_fails() {
+  template "$fixtures/template-no-cooldown"
+  exits 1 && says "the entry cargo has no cooldown"
+}
+check "a template entry without the 7-day cooldown fails naming it" \
+  template_no_cooldown_fails
+
+template_no_security_group_fails() {
+  template "$fixtures/template-no-security-group"
+  exits 1 && says "the entry cargo has 0 security-updates groups"
+}
+check "a template entry of a security ecosystem without its group fails" \
+  template_no_security_group_fails
+
+template_unlisted_ecosystem_fails() {
+  template "$fixtures/template-unlisted-ecosystem"
+  exits 1 && says "the entry gomod names an ecosystem"
+}
+check "a template entry of an unlisted ecosystem fails naming it" \
+  template_unlisted_ecosystem_fails
 
 rule_groups_tests_pass() {
   sh tests/rule-groups.sh >"$out" 2>"$err"
