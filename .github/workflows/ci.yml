@@ -1,11 +1,17 @@
 # Runs the tests of bin/rule-groups and of the standard repo-standards,
-# shellchecks the scripts, and checks the Dependabot template.
+# shellchecks the scripts, and checks the Dependabot template. `compliance`
+# uploads trew's report of standards.toml from every run on main that is not
+# a pull request.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  # The daily run uploads a report, so the compliance page never reads a
+  # report older than a day.
+  schedule:
+    - cron: "43 6 * * *"
   workflow_dispatch:
 
 # Each job grants only the permissions it needs.
@@ -30,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       # shellcheck-py packages one shellcheck release, so the version is pinned.
-      - run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups tests/rule-groups.sh tests/repo-standards.sh
+      - run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups scripts/compliance-results.sh tests/rule-groups.sh tests/repo-standards.sh tests/compliance-results.sh
 
   tests:
     runs-on: ubuntu-24.04
@@ -43,6 +49,7 @@ jobs:
           persist-credentials: false
       - run: sh tests/rule-groups.sh
       - run: sh tests/repo-standards.sh
+      - run: sh tests/compliance-results.sh
 
   # templates/dependabot.yml against the Dependabot configuration schema
   # that check-jsonschema ships (SchemaStore's dependabot-2.0.json).
@@ -68,6 +75,59 @@ jobs:
     if: github.event_name == 'pull_request'
     permissions:
       contents: read # The reusable workflow's actions/checkout reads the repository.
-    uses: crumbkit/trew/.github/workflows/compliance.yml@cd60456f7be7be10003c1bc1c2ecb1e9f4304a57 # v0.4.0
+    uses: crumbkit/trew/.github/workflows/compliance.yml@42f3f60ef38a177044b146f2f1d0aa82d0c546d6 # v0.6.0
     with:
       gate: true
+
+  # The results file of the suite `gates`, whose cases are the jobs above
+  # that test this repository. scripts/compliance-results.sh writes it from
+  # the jobs' results and `compliance` reports with it. It runs when a job
+  # fails too, so a failing job fails its case on the page. The results
+  # reach the script through env, so no expression is interpolated into a
+  # shell command.
+  results:
+    needs: [shellcheck, tests, template]
+    if: >-
+      !cancelled()
+      && github.event_name != 'pull_request'
+      && github.event_name != 'merge_group'
+      && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # actions/checkout reads the repository.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: results
+        env:
+          SHELLCHECK: ${{ needs.shellcheck.result }}
+          TESTS: ${{ needs.tests.result }}
+          TEMPLATE: ${{ needs.template.result }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          sh scripts/compliance-results.sh "shellcheck=$SHELLCHECK" "tests=$TESTS" "template=$TEMPLATE" > "$RUNNER_TEMP/results/gates.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compliance-results
+          path: ${{ runner.temp }}/results/gates.json
+          if-no-files-found: error
+
+  # trew's report of standards.toml, which compliance-site's
+  # `github-artifact` source reads as the artifact `compliance`. The
+  # reusable workflow runs `trew validate` and `trew report` with the
+  # results file of the `results` job, and uploads the report. It runs after
+  # `results` in every run on main that is not a pull request or the merge
+  # queue: a push, a run started by hand on main and the daily schedule.
+  # When `results` fails, it does not run. `trew report` exits with 0
+  # whatever state the rules are in, so the job fails only when
+  # standards.toml, the index or the results file is invalid.
+  compliance:
+    needs: [results]
+    if: ${{ !cancelled() && needs.results.result == 'success' }}
+    permissions:
+      contents: read # The reusable workflow's actions/checkout reads the repository.
+    uses: crumbkit/trew/.github/workflows/compliance.yml@42f3f60ef38a177044b146f2f1d0aa82d0c546d6 # v0.6.0
+    with:
+      results-artifact: compliance-results
