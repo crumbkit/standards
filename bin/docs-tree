@@ -12,7 +12,7 @@
 # script judges:
 #
 #   - REPO-6: DOCS.md exists at the root, and AGENTS.md at the root links
-#     to it. Whether each line says what its doc covers is for review.
+#     to it.
 #   - REPO-8: each doc holds at most the words of its level: 400 for
 #     DOCS.md (level 1), 800 for docs/<a>.md (level 2), 1,600 for
 #     docs/<a>/<b>.md (level 3) and 3,200 for docs/<a>/<b>/<c>.md
@@ -22,11 +22,17 @@
 #     every relative link in each doc leads to a file or folder that
 #     exists. A chain passes only through docs of the tree.
 #
+# The script reports REPO-6 as passing when DOCS.md exists and AGENTS.md
+# links to it. Whether each line of DOCS.md says what its doc covers is for
+# the review of each pull request that changes DOCS.md, and trew's report
+# does not show that review, because a result wins over a review.
+#
 # The files are those git tracks or would add, as trew counts them, so a
 # file git ignores is neither a doc nor the target of a link. Words are
 # separated by spaces, tabs and line breaks. A link is a Markdown inline
 # link or image `[text](target)` or a reference definition
-# `[label]: target`, outside a fenced code block and outside a code span.
+# `[label]: target`, outside a fenced code block, a code span and an HTML
+# comment.
 # A footnote `[^label]: text` is no link. A target with a scheme, such as
 # `https:`, one that starts with `#` or `//`, and one that holds `(` or `)`
 # are not read. A target is read from the linking file's folder, or from
@@ -80,6 +86,8 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
     for (i = 0; i < 16; i++) hexval[substr("0123456789abcdef", i + 1, 1)] = i
     for (i = 10; i < 16; i++) hexval[substr("ABCDEF", i - 9, 1)] = i
     for (i = 32; i < 127; i++) char[i] = sprintf("%c", i)
+    for (i = 1; i < 32; i++) control[sprintf("%c", i)] = sprintf("\\u%04x", i)
+    budget[1] = 400; budget[2] = 800; budget[3] = 1600; budget[4] = 3200
   }
   function words(path,    line, count, n, i, parts) {
     count = 0
@@ -146,27 +154,50 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
       if (path in doc) fail("REPO-9", path " links to " resolved ", which does not exist")
     } else links[path, ++nlinks[path]] = resolved
   }
-  # read_links(path) reads the links of one doc. A fence opens on three or
-  # more backticks or tildes indented by at most three spaces, and closes
-  # on a line of at least as many of the same character.
-  function read_links(path,    line, fence, run, rest, raw) {
+  # read_links(path) reads the links of one doc. It looks for a fence
+  # after dropping the indent and blockquote markers of the line and, for
+  # an opening fence, a list marker, so a fence in a quote or a list item
+  # counts. A fence opens on three or more backticks or tildes, and the
+  # info string of a backtick fence holds no backtick. It closes on a line of
+  # at least as many of the same character and nothing else. An HTML
+  # comment and a backslash-escaped bracket hold no link.
+  function read_links(path,    line, bare, fence, run, rest, raw, comment, i, j) {
     nlinks[path] = 0
     fence = ""
+    comment = 0
     while ((getline line < (root "/" path)) > 0) {
       sub(/\r$/, "", line)
+      bare = line
+      sub(/^[ \t]*(>[ \t]*)*/, "", bare)
       if (fence != "") {
-        if (match(line, /^ ? ? ?(`+|~+)[ \t]*$/)) {
-          run = substr(line, RSTART, RLENGTH)
+        if (bare ~ /^(`+|~+)[ \t]*$/) {
+          run = bare
           gsub(/[ \t]/, "", run)
           if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence)) fence = ""
         }
         continue
       }
-      if (match(line, /^ ? ? ?(```+|~~~+)/)) {
-        fence = substr(line, RSTART, RLENGTH)
-        gsub(/ /, "", fence)
-        continue
+      if (comment) {
+        i = index(line, "-->")
+        if (i == 0) continue
+        line = substr(line, i + 3)
+        comment = 0
       }
+      while ((i = index(line, "<!--")) > 0) {
+        j = index(substr(line, i + 4), "-->")
+        if (j == 0) { line = substr(line, 1, i - 1); comment = 1; break }
+        line = substr(line, 1, i - 1) substr(line, i + j + 6)
+      }
+      sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", bare)
+      if (!comment && match(bare, /^(```+|~~~+)/)) {
+        run = substr(bare, 1, RLENGTH)
+        if (substr(run, 1, 1) == "~" || index(substr(bare, RLENGTH + 1), "`") == 0) {
+          fence = run
+          continue
+        }
+      }
+      gsub(/\\\[/, "", line)
+      gsub(/\\\]/, "", line)
       gsub(/``[^`]*(`[^`]+)*``/, "", line)
       gsub(/`[^`]*`/, "", line)
       if (match(line, /^ ? ? ?\[[^]^][^]]*\]:[ \t]*/)) note(path, substr(line, RLENGTH + 1))
@@ -195,6 +226,7 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
       else if (c == "\"") out = out "\\\""
       else if (c == "\n") out = out "\\n"
       else if (c == "\t") out = out "\\t"
+      else if (c in control) out = out control[c]
       else out = out c
     }
     return out
@@ -234,8 +266,8 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
       size = words(path)
       if (level > 4)
         fail("REPO-8", path " sits at level " level "; the tree stops at level 4")
-      else if (size > 200 * 2 ^ level)
-        fail("REPO-8", path " holds " size " words; level " level " allows " 200 * 2 ^ level)
+      else if (size > budget[level])
+        fail("REPO-8", path " holds " size " words; level " level " allows " budget[level])
     }
 
     # A breadth-first walk from DOCS.md over links between docs.

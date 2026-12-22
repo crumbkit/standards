@@ -93,6 +93,7 @@ bin/docs-tree [--gate] [<repository>]
 sh tests/rule-groups.sh
 sh tests/docs-tree.sh
 sh tests/repo-standards.sh
+sh tests/compliance-results.sh
 shellcheck bin/* scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 ```

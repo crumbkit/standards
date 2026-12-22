@@ -303,6 +303,60 @@ code_span_link_does_not_count() {
 }
 check "a link inside a code span is not read" code_span_link_does_not_count
 
+list_item_fence_counts() {
+  good
+  # The backticks are Markdown, not shell.
+  # shellcheck disable=SC2016
+  printf -- '- run:\n- ```sh\n  [d](gone.md)\n  ```\n- See [c](a/c.md).\n' >"$repo/docs/a.md"
+  run --gate
+  exits 0
+}
+check "a fence opened in a list item hides its links and then closes" \
+  list_item_fence_counts
+
+quote_fence_counts() {
+  good
+  printf '> ~~~\n> [d](gone.md)\n> ~~~\n[c](a/c.md)\n' >"$repo/docs/a.md"
+  run --gate
+  exits 0
+}
+check "a fence in a blockquote hides its links" quote_fence_counts
+
+backtick_info_is_no_fence() {
+  good
+  # shellcheck disable=SC2016
+  printf '```x``` and [c](a/c.md)\n[e](gone.md)\n' >"$repo/docs/a.md"
+  run --gate
+  exits 1 && says "REPO-9: docs/a.md links to docs/gone.md, which does not exist"
+}
+check "backticks with a backtick in the info string open no fence" \
+  backtick_info_is_no_fence
+
+comment_link_does_not_count() {
+  good
+  printf '<!-- [d](gone.md) --> [c](a/c.md) <!--\n[e](gone.md)\n-->\n' >"$repo/docs/a.md"
+  run --gate
+  exits 0
+}
+check "a link inside an HTML comment is not read" comment_link_does_not_count
+
+escaped_bracket_is_no_link() {
+  good
+  printf '[c](a/c.md) and \\[d\\](gone.md)\n' >"$repo/docs/a.md"
+  run --gate
+  exits 0
+}
+check "a backslash-escaped bracket makes no link" escaped_bracket_is_no_link
+
+control_character_is_escaped() {
+  good
+  doc "$(printf 'docs/c\001x.md')" 5
+  run
+  exits 0 && prints 'docs/c\\u0001x.md'
+}
+check "a control character in a path is escaped in the JSON" \
+  control_character_is_escaped
+
 ignored_file_is_left_out() {
   good
   printf 'docs/scratch.md\n' >"$repo/.gitignore"

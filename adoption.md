@@ -70,7 +70,7 @@ checks = ["review"]
 [[binding]]
 rule = "REPO-6"
 owners = ["DOCS.md", "AGENTS.md"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`; a review checks that each line says what its doc covers"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`; the review of a pull request that changes DOCS.md checks that each line says what its doc covers"]
 
 [[binding]]
 rule = "REPO-7"
@@ -205,6 +205,17 @@ already passes one lists `docs-tree` in the `needs` of the job that
 uploads it, downloads the `docs-tree` artifact into the same folder, and
 uploads both files as its one artifact.
 
+The script reads two folder names only. It counts a folder's README.md as
+the folder's doc, and leaves out decision records only under
+`docs/decisions/`. A repository that keeps them elsewhere, such as in
+`docs/adr/`, or names a folder's doc `index.md`, renames them when it
+adopts the rules.
+
+trew's report shows REPO-6 as current when the script passes it. A
+`[[review]]` of REPO-6 does not change that, because a result wins over a
+review, so the review of each pull request that changes DOCS.md checks its
+lines.
+
 Run the script on a clone before you push:
 
 ```sh
@@ -218,12 +229,13 @@ its docs meet them. trew reads an exception only to change a word limit or
 a Dependabot check, so REPO-8 and REPO-9 take none. They are adopted in
 these steps instead:
 
-1. Write DOCS.md, bind REPO-6, REPO-8 and REPO-9 as step 2 shows, and call
-   docs-tree.yml with `gate: false` on every run. Pull requests pass, and
-   the report from `main` shows each failing rule with each doc it names.
+1. Write DOCS.md, bind REPO-6, REPO-8 and REPO-9 as section 2 shows, and
+   call docs-tree.yml with `gate: false` on every run. Pull requests pass.
+   The compliance report from `main` shows each failing rule, and the log
+   of the `docs-tree` job names each doc that breaks it.
 2. Bring the docs within the rules in as many pull requests as the work
    needs. Run `bin/docs-tree --gate` on each before you push it.
-3. When the script passes, set `gate` as step 7 shows, so that a pull
+3. When the script passes, set `gate` as section 7 shows, so that a pull
    request that breaks a rule fails.
 
 ## When a doc is over its budget
