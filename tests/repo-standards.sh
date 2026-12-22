@@ -32,27 +32,35 @@ check() {
   fi
 }
 
-# limit <standard-dir> checks that <standard-dir>/profiles/limits.toml holds
-# exactly one [[limit]], that its rule is an ID of the standard's profiles,
-# and that it holds each file named AGENTS.md to 200 words. It keeps its exit
-# status in $status, the rule IDs in $out and its message in $err. The
-# reader takes the subset of TOML that limits.toml uses: comments, blank
-# lines, [[limit]] headers and single-line rule, files and max_words keys.
+# limit <standard-dir> <expected> checks that every [[limit]] of
+# <standard-dir>/profiles/limits.toml names a rule ID of the standard's
+# profiles, and that the limits, one "<rule> <files> <max_words>" line each
+# in file order, are <expected>. It keeps its exit status in $status, the
+# rule IDs in $out and its message in $err. The reader takes the subset of
+# TOML that limits.toml uses: comments, blank lines, [[limit]] headers and
+# single-line rule, files and max_words keys.
 limit() {
   sh bin/rule-groups "$1" >"$out" 2>"$err" || { status=2; return; }
-  awk '
+  # The expected limits reach awk through the environment, because an awk
+  # assignment cannot hold a line break.
+  EXPECTED_LIMITS=$2 awk '
+    function close_limit() {
+      if (!count) return
+      if (!(rule in ids)) { printf "%s names the rule \"%s\", which the profiles lack\n", limits, rule; bad = 1 }
+      found = found (found == "" ? "" : "\n") rule " " files " " words
+      rule = ""; files = ""; words = ""
+    }
     FILENAME != limits { ids[$1] = 1; next }
     /^[ \t]*(#.*)?$/ { next }
-    /^\[\[limit\]\][ \t]*$/ { count++; next }
+    /^\[\[limit\]\][ \t]*$/ { close_limit(); count++; next }
     count && /^rule = "[^"]*"[ \t]*$/ { rule = $0; sub(/^rule = "/, "", rule); sub(/".*$/, "", rule); next }
     count && /^files = "[^"]*"[ \t]*$/ { files = $0; sub(/^files = "/, "", files); sub(/".*$/, "", files); next }
     count && /^max_words = [0-9]+[ \t]*$/ { words = $3; next }
     { printf "%s:%d: cannot read this line\n", FILENAME, FNR; bad = 1 }
     END {
+      close_limit()
       if (bad) exit 1
-      if (count != 1) { printf "%s holds %d [[limit]] entries, not 1\n", limits, count; exit 1 }
-      if (!(rule in ids)) { printf "%s names the rule \"%s\", which the profiles lack\n", limits, rule; exit 1 }
-      if (files != "AGENTS.md" || words != 200) { printf "%s holds %s to %s words, not AGENTS.md to 200\n", limits, files, words; exit 1 }
+      if (found != ENVIRON["EXPECTED_LIMITS"]) { printf "%s holds the limits:\n%s\nnot:\n%s\n", limits, found, ENVIRON["EXPECTED_LIMITS"]; exit 1 }
     }
   ' limits="$1/profiles/limits.toml" "$out" "$1/profiles/limits.toml" >"$err"
   status=$?
@@ -172,34 +180,39 @@ profile_names_repo_1_in_size() {
 REPO-2 dependencies
 REPO-3 dependencies
 REPO-4 dependencies
-REPO-5 dependencies"
+REPO-5 dependencies
+REPO-6 design
+REPO-7 size
+REPO-8 size
+REPO-9 design"
 }
-check "the profile holds REPO-1 in size and REPO-2 to REPO-5 in dependencies" \
+check "the profile holds REPO-1 to REPO-9 in their groups" \
   profile_names_repo_1_in_size
 
-limit_holds_agents_md_to_200_words() {
-  limit .
+limit_holds_agents_md_and_docs_md() {
+  limit . "REPO-1 AGENTS.md 200
+REPO-7 DOCS.md 400"
   exits 0
 }
-check "limits.toml holds AGENTS.md to 200 words under REPO-1" \
-  limit_holds_agents_md_to_200_words
+check "limits.toml holds AGENTS.md to 200 words and DOCS.md to 400" \
+  limit_holds_agents_md_and_docs_md
 
 # The twin of the next two tests: one limit of REPO-1, which the profile lists.
 known_rule_passes() {
-  limit "$fixtures/limit-known"
+  limit "$fixtures/limit-known" "REPO-1 AGENTS.md 200"
   exits 0
 }
 check "a limit whose rule the profile lists passes" known_rule_passes
 
 unknown_rule_fails() {
-  limit "$fixtures/limit-unknown-rule"
+  limit "$fixtures/limit-unknown-rule" "REPO-2 AGENTS.md 200"
   exits 1 && says "REPO-2"
 }
 check "a limit whose rule the profile lacks fails naming the rule" \
   unknown_rule_fails
 
 other_size_fails() {
-  limit "$fixtures/limit-other-size"
+  limit "$fixtures/limit-other-size" "REPO-1 AGENTS.md 200"
   exits 1 && says "300"
 }
 check "a limit other than 200 words fails naming its size" other_size_fails

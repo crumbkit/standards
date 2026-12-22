@@ -66,6 +66,26 @@ checks = ["`trew report --gate` checks the security groups; a review checks the 
 rule = "REPO-5"
 owners = ["whoever merges a Dependabot security-update pull request"]
 checks = ["review"]
+
+[[binding]]
+rule = "REPO-6"
+owners = ["DOCS.md", "AGENTS.md"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`; the review of a pull request that changes DOCS.md checks that each line says what its doc covers"]
+
+[[binding]]
+rule = "REPO-7"
+owners = ["DOCS.md"]
+checks = ["`trew report` in the `compliance` job of .github/workflows/ci.yml"]
+
+[[binding]]
+rule = "REPO-8"
+owners = ["DOCS.md", "docs/"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`"]
+
+[[binding]]
+rule = "REPO-9"
+owners = ["DOCS.md", "docs/"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`"]
 ```
 
 A repository that adopts REPO-1 alone binds only REPO-1, and lists the
@@ -135,6 +155,97 @@ gh api repos/<owner>/<repo> --jq .security_and_analysis.dependabot_security_upda
 GitHub's `cooldown` and schedule apply only to version updates, so a
 security update opens as soon as an alert is raised. REPO-5 holds its
 merge until the release it moves to is 24 hours old.
+
+## 7. Judge the docs tree
+
+Write DOCS.md at the repository's root, with one line for each doc it
+links that says what the doc covers, and link to it from AGENTS.md. A
+repository without `docs/` still has a DOCS.md, because trew finds no file
+for REPO-7 otherwise.
+
+Bind all of REPO-6, REPO-8 and REPO-9 to the checker before you call
+docs-tree.yml. Its results file names all three, and trew refuses a
+results file that names a rule the adoption map does not bind, or one it
+opts out of.
+
+Call this repository's docs-tree.yml from a job that runs on every pull
+request and every push to `main`, and pass its artifact to the job that
+publishes trew's report:
+
+```yaml
+docs-tree:
+  permissions:
+    contents: read
+  uses: crumbkit/standards/.github/workflows/docs-tree.yml@<commit>
+  with:
+    gate: ${{ github.event_name == 'pull_request' }}
+
+compliance:
+  needs: [docs-tree]
+  if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  permissions:
+    contents: read
+  uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
+  with:
+    results-artifact: docs-tree
+```
+
+`<commit>` is the commit of this repository that the index of step 1
+names. The workflow runs `bin/docs-tree` from the commit the index names,
+so moving the index moves the check, and the job fails when that commit
+predates `bin/docs-tree`. A pull request that moves the `uses:` commit,
+such as one from Dependabot, moves the index to the same commit. With
+`gate: true` the job fails when REPO-6, REPO-8 or REPO-9 fails, and
+uploads nothing. Without it, the job uploads the results file, which trew
+reports. Add the `docs-tree` job to the checks that branch protection of
+`main` requires.
+
+trew's compliance.yml reads one results artifact. A repository that
+already passes one lists `docs-tree` in the `needs` of the job that
+uploads it, downloads the `docs-tree` artifact into the same folder, and
+uploads both files as its one artifact.
+
+The script reads two folder names only. It counts a folder's README.md as
+the folder's doc, and leaves out decision records only under
+`docs/decisions/`. A repository that keeps them elsewhere, such as in
+`docs/adr/`, or names a folder's doc `index.md`, renames them when it
+adopts the rules.
+
+trew's report shows REPO-6 as current when the script passes it. A
+`[[review]]` of REPO-6 does not change that, because a result wins over a
+review, so the review of each pull request that changes DOCS.md checks its
+lines.
+
+Run the script on a clone before you push:
+
+```sh
+sh <clone of crumbkit/standards>/bin/docs-tree --gate
+```
+
+## Adopting the docs tree in steps
+
+A repository whose docs break REPO-8 or REPO-9 can adopt the rules before
+its docs meet them. trew reads an exception only to change a word limit or
+a Dependabot check, so REPO-8 and REPO-9 take none. They are adopted in
+these steps instead:
+
+1. Write DOCS.md, bind REPO-6, REPO-8 and REPO-9 as section 2 shows, and
+   call docs-tree.yml with `gate: false` on every run. Pull requests pass.
+   The compliance report from `main` shows each failing rule, and the log
+   of the `docs-tree` job names each doc that breaks it.
+2. Bring the docs within the rules in as many pull requests as the work
+   needs. Run `bin/docs-tree --gate` on each before you push it.
+3. When the script passes, set `gate` as section 7 shows, so that a pull
+   request that breaks a rule fails.
+
+## When a doc is over its budget
+
+Move the detail of a doc over its level's budget into child docs in a
+folder of the same name, and link each child from the doc. A doc at level
+4 can have no children, so cut it or move part of it to a sibling. Delete a
+doc that describes something that no longer exists. REPO-8 holds DOCS.md
+to 400 words as REPO-7 does, so an exception to REPO-7 does not lift
+DOCS.md's budget.
 
 ## When a file implies an ecosystem that needs no updates
 

@@ -10,7 +10,11 @@ crumbkit repository whatever its language. REPO-1 holds each file named
 AGENTS.md to at most 200 words. REPO-2 to REPO-5 set how Dependabot keeps
 the repository's dependencies current, and
 [templates/dependabot.yml](templates/dependabot.yml) is the file they
-describe. [adoption.md](adoption.md) says how a repository adopts it.
+describe. REPO-6 to REPO-9 shape the docs tree: DOCS.md at the root
+indexes it in at most 400 words, each doc has a word budget that doubles at
+each level of the tree down to a fourth level, and every doc is reached
+from DOCS.md by relative links. [adoption.md](adoption.md) says how a repository
+adopts it.
 
 Each rule in a language standard belongs to one concern group, such as the
 language version a project pins. Tools that report on rules can then show a
@@ -56,7 +60,8 @@ use a new group, add it here first, then move the standard's pin.
 
 [profiles/repo.md](profiles/repo.md) lists its rules, each with its
 concern group from groups.toml.
-[profiles/limits.toml](profiles/limits.toml) declares REPO-1's word limit.
+[profiles/limits.toml](profiles/limits.toml) declares the word limits of
+REPO-1 and REPO-7.
 [profiles/dependabot.toml](profiles/dependabot.toml) names the rules trew
 checks against `.github/dependabot.yml`, and lists every Dependabot
 `package-ecosystem` value with the files that imply it and whether GitHub
@@ -67,12 +72,29 @@ REPO-4's settings part and REPO-5 are review rules: trew reads no
 network, so it cannot see a repository's settings or a pull request's
 merge.
 
+`bin/docs-tree` judges REPO-6, REPO-8 and REPO-9 in one repository and
+prints a trew/results/v1 document, which `trew report` reads with
+`--results`. Its header says what it counts as a doc, a word and a link.
+It needs only POSIX `sh`, `awk` and `git`. Whether each line of DOCS.md
+says what its doc covers is for review. The reusable workflow
+[.github/workflows/docs-tree.yml](.github/workflows/docs-tree.yml) runs
+the script from the commit of this repository that an adopter's index
+names:
+
+```sh
+bin/docs-tree [--gate] [<repository>]
+```
+
+`--gate` makes it exit 1 when a rule fails.
+
 ## Tests
 
 ```sh
 sh tests/rule-groups.sh
+sh tests/docs-tree.sh
 sh tests/repo-standards.sh
-shellcheck bin/rule-groups tests/rule-groups.sh tests/repo-standards.sh
+sh tests/compliance-results.sh
+shellcheck bin/* scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 ```
 
