@@ -66,6 +66,26 @@ checks = ["`trew report --gate` checks the security groups; a review checks the 
 rule = "REPO-5"
 owners = ["whoever merges a Dependabot security-update pull request"]
 checks = ["review"]
+
+[[binding]]
+rule = "REPO-6"
+owners = ["DOCS.md", "AGENTS.md"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request; a review checks that each line says what its doc covers"]
+
+[[binding]]
+rule = "REPO-7"
+owners = ["DOCS.md"]
+checks = ["`trew report` in the `compliance` job of .github/workflows/ci.yml"]
+
+[[binding]]
+rule = "REPO-8"
+owners = ["docs/"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request"]
+
+[[binding]]
+rule = "REPO-9"
+owners = ["DOCS.md", "docs/"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request"]
 ```
 
 A repository that adopts REPO-1 alone binds only REPO-1, and lists the
@@ -135,6 +155,55 @@ gh api repos/<owner>/<repo> --jq .security_and_analysis.dependabot_security_upda
 GitHub's `cooldown` and schedule apply only to version updates, so a
 security update opens as soon as an alert is raised. REPO-5 holds its
 merge until the release it moves to is 24 hours old.
+
+## 7. Judge the docs tree
+
+Write DOCS.md at the repository's root, with one line for each doc
+directly below it that says what the doc covers, and link to it from
+AGENTS.md. A repository without `docs/` still has a DOCS.md, which lists
+its README.md and its other root docs.
+
+Call this repository's docs-tree.yml from a job that runs on every pull
+request and every push to `main`, and pass its artifact to the job that
+publishes trew's report:
+
+```yaml
+docs-tree:
+  permissions:
+    contents: read
+  uses: crumbkit/standards/.github/workflows/docs-tree.yml@<commit>
+  with:
+    gate: ${{ github.event_name == 'pull_request' }}
+
+compliance:
+  needs: [docs-tree]
+  if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  permissions:
+    contents: read
+  uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
+  with:
+    results-artifact: docs-tree
+```
+
+`<commit>` is the commit of this repository that the index of step 1
+names. The workflow runs `bin/docs-tree` from the commit the index names,
+so moving the index moves the check. On a pull request the job fails when
+REPO-6, REPO-8 or REPO-9 fails. On `main` it uploads the results file,
+which trew reports.
+
+Run the script on a clone before you push:
+
+```sh
+sh <clone of crumbkit/standards>/bin/docs-tree --gate
+```
+
+## When a doc is over its budget
+
+`bin/docs-tree` names each doc over its depth's budget. Move the doc's
+detail into child docs in a folder of the same name, and link each child
+from the doc. Delete a doc that describes something that no longer
+exists. `bin/docs-tree` reads no adoption map, so REPO-8 and REPO-9 take
+no exception. REPO-7 takes one as REPO-1 does.
 
 ## When a file implies an ecosystem that needs no updates
 

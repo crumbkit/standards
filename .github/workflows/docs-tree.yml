@@ -1,0 +1,91 @@
+# The docs-tree job a repository calls to judge REPO-6, REPO-8 and REPO-9
+# of repo-standards. It runs bin/docs-tree from the commit of
+# crumbkit/standards that the caller's index names, so moving the index's
+# pin moves the check too. It uploads the results as an artifact that
+# trew's compliance.yml reads with `results-artifact`.
+#
+# A caller runs it on every pull request and push to main, and passes its
+# artifact to the compliance job:
+#
+#   docs-tree:
+#     permissions:
+#       contents: read
+#     uses: crumbkit/standards/.github/workflows/docs-tree.yml@<commit>
+#     with:
+#       gate: ${{ github.event_name == 'pull_request' }}
+#
+#   compliance:
+#     needs: [docs-tree]
+#     ...
+#     with:
+#       results-artifact: docs-tree
+#
+# <commit> is a commit of crumbkit/standards that holds this file. Name
+# the commit the index names, so one commit is pinned.
+#
+# With `gate: true`, the job fails when a rule fails, and uploads nothing.
+# Without it, the job fails only when the index names no commit or the
+# script cannot run.
+name: Docs tree
+
+on:
+  workflow_call:
+    inputs:
+      gate:
+        description: >-
+          True fails the job when REPO-6, REPO-8 or REPO-9 fails, and
+          uploads no results.
+        type: boolean
+        default: false
+      index:
+        description: >-
+          The caller's index of repo-standards, from its root. Its
+          `commit` names the commit of crumbkit/standards whose
+          bin/docs-tree runs.
+        type: string
+        default: standards/repo-standards.toml
+      artifact:
+        description: The name of the artifact that holds the results file.
+        type: string
+        default: docs-tree
+
+# The job grants only the permissions it needs.
+permissions: {}
+
+jobs:
+  docs-tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read # actions/checkout reads the caller's repository.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: download docs-tree
+        env:
+          INDEX: ${{ inputs.index }}
+        run: |
+          commit=$(sed -n 's/^commit = "\([0-9a-f]\{40\}\)"$/\1/p' "$INDEX")
+          if [ -z "$commit" ]; then
+            echo "docs-tree: $INDEX names no commit of crumbkit/standards" >&2
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/docs-tree" \
+            "https://raw.githubusercontent.com/crumbkit/standards/$commit/bin/docs-tree"
+      - name: judge
+        env:
+          GATE: ${{ inputs.gate }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/results"
+          set --
+          if [ "$GATE" = true ]; then
+            set -- --gate
+          fi
+          sh "$RUNNER_TEMP/docs-tree" "$@" > "$RUNNER_TEMP/results/docs-tree.json"
+      - if: ${{ !inputs.gate }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ runner.temp }}/results/docs-tree.json
+          if-no-files-found: error
