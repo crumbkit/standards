@@ -12,8 +12,8 @@ the repository's dependencies current, and
 [templates/dependabot.yml](templates/dependabot.yml) is the file they
 describe. REPO-6 to REPO-9 shape the docs tree: DOCS.md at the root
 indexes it in at most 400 words, each doc under `docs/` has a word budget
-that doubles at each folder depth down to a fourth level, and each doc is
-linked from its parent. [adoption.md](adoption.md) says how a repository
+that doubles at each folder depth, down to two folders below `docs/`, and
+each doc is linked from its parent. [adoption.md](adoption.md) says how a repository
 adopts it.
 
 Each rule in a language standard belongs to one concern group, such as the

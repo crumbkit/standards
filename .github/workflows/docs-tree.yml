@@ -21,7 +21,9 @@
 #       results-artifact: docs-tree
 #
 # <commit> is a commit of crumbkit/standards that holds this file. Name
-# the commit the index names, so one commit is pinned.
+# the commit the index names, so one commit is pinned, and move both
+# together. The caller's adoption map binds REPO-6, REPO-8 and REPO-9,
+# because trew refuses results for a rule the map does not bind.
 #
 # With `gate: true`, the job fails when a rule fails, and uploads nothing.
 # Without it, the job fails only when the index names no commit or the
@@ -71,8 +73,11 @@ jobs:
             echo "docs-tree: $INDEX names no commit of crumbkit/standards" >&2
             exit 1
           fi
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/docs-tree" \
-            "https://raw.githubusercontent.com/crumbkit/standards/$commit/bin/docs-tree"
+          if ! curl -fsSL --retry 3 -o "$RUNNER_TEMP/docs-tree" \
+            "https://raw.githubusercontent.com/crumbkit/standards/$commit/bin/docs-tree"; then
+            echo "docs-tree: crumbkit/standards at $commit, the commit $INDEX names, has no bin/docs-tree; move the index to a newer commit" >&2
+            exit 1
+          fi
       - name: judge
         env:
           GATE: ${{ inputs.gate }}

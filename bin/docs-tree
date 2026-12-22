@@ -25,17 +25,21 @@
 # limit that trew judges itself.
 #
 # The files are those git tracks or would add, as trew counts them, so an
-# ignored file never counts. Words are separated by whitespace, as trew
-# counts them. A link is a Markdown inline link `[text](target)` or a
-# reference definition `[label]: target`. A target is read from the
-# linking file's folder, or from the root when it starts with `/`; a link
-# to a folder stands for its README.md.
+# ignored file never counts, not even as a parent. Words are separated by
+# spaces, tabs and line breaks. A link is a Markdown inline link
+# `[text](target)` or a reference definition `[label]: target`, outside a
+# fenced code block. A target is read from the linking file's folder, or
+# from the root when it starts with `/`; a link to a folder stands for its
+# README.md. A target that holds `)`, or a percent-escape other than %20,
+# is not read as a link.
 #
 # The script prints each failure on standard error as `<rule>: <finding>`.
 # It exits with 0 when it has judged the rules, and with 1 when --gate is
 # given and a rule fails. It exits with 2, printing nothing on standard
-# output, when an argument is unknown or <dir> is not a git work tree. It
-# needs only POSIX sh, awk and git.
+# output, when an argument is unknown, <dir> is not a git work tree or git
+# cannot list its files. It needs only POSIX sh, awk and git. trew refuses
+# a results file that names a rule the adoption map does not bind, so an
+# adopter that runs this script binds all three rules.
 set -eu
 
 usage="usage: docs-tree [--gate] [<dir>]"
@@ -66,9 +70,12 @@ root=$(git -C "$dir" rev-parse --show-toplevel)
 # Every Markdown file under docs/, one per line. A pathspec's `*` matches
 # across folders, so this lists every depth. -z keeps git from quoting a
 # path that holds a quote or a backslash.
-files=$(git -C "$root" ls-files -z --cached --others --exclude-standard -- 'docs/*.md' | tr '\000' '\n')
+listing=$(mktemp)
+trap 'rm -f "$listing"' EXIT
+git -C "$root" ls-files -z --cached --others --exclude-standard -- 'docs/*.md' >"$listing" ||
+  refuse "git cannot list the files of $root"
 
-printf '%s\n' "$files" | awk -v root="$root" -v gate="$gate" '
+tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
   function words(path,    line, count, n, i, parts) {
     count = 0
     while ((getline line < (root "/" path)) > 0) {
@@ -113,11 +120,15 @@ printf '%s\n' "$files" | awk -v root="$root" -v gate="$gate" '
   }
   # links(path) fills linked[] with every path the file links to, keyed by
   # path "|" target, and reads each file once.
-  function links(path,    line, base, rest, target, at) {
+  function links(path,    line, base, rest, target, fenced) {
     if (path in read) return
     read[path] = 1
     base = folder(path)
+    fenced = 0
     while ((getline line < (root "/" path)) > 0) {
+      sub(/\r$/, "", line)
+      if (line ~ /^[ ]*(```|~~~)/) { fenced = !fenced; continue }
+      if (fenced) continue
       if (match(line, /^[ ]*\[[^]]+\]:[ \t]*/)) {
         target = resolve(base, substr(line, RLENGTH + 1))
         if (target != "") linked[path "|" target] = 1
@@ -164,6 +175,7 @@ printf '%s\n' "$files" | awk -v root="$root" -v gate="$gate" '
     else
       printf "  {\"id\": \"repo-standards/%s\", \"result\": \"fail\", \"output\": \"%s\"}%s\n", rule, escape(findings[rule]), last ? "" : ","
   }
+  $0 != "" && exists($0) { listed[$0] = 1 }
   $0 != "" && $0 != "docs/commands.md" && $0 !~ /^docs\/reference\// {
     if (exists($0)) docs[++count] = $0
   }
@@ -187,8 +199,8 @@ printf '%s\n' "$files" | awk -v root="$root" -v gate="$gate" '
 
       above = folder(node)
       if (above == "docs") parent = "DOCS.md"
-      else if (exists(above "/README.md")) parent = above "/README.md"
-      else if (exists(above ".md")) parent = above ".md"
+      else if ((above "/README.md") in listed) parent = above "/README.md"
+      else if ((above ".md") in listed) parent = above ".md"
       else {
         fail("REPO-9", path " has no parent: neither " above "/README.md nor " above ".md exists")
         continue

@@ -65,7 +65,6 @@ good() {
   doc docs/a/c.md 1600 ./c/d.md#part
   doc docs/a/c/d.md 3200
   # The link with a title holds two words, so the file holds 800.
-  # The link with a title holds two words, so the file holds 800.
   doc docs/b/README.md 799 "e.md \"title\"" "</docs/b/f/>"
   doc docs/b/e.md 1600
   doc docs/b/f/README.md 1600 g/
@@ -141,7 +140,7 @@ too_deep_fails() {
   run --gate
   exits 1 && says "REPO-8: docs/a/c/d/e.md sits deeper than docs/<a>/<b>/<c>.md"
 }
-check "a doc below the fourth level fails REPO-8" too_deep_fails
+check "a doc three folders below docs/ fails REPO-8" too_deep_fails
 
 without_gate_exits_zero() {
   good
@@ -184,6 +183,34 @@ reference_link_passes() {
   exits 0
 }
 check "a reference-style link counts" reference_link_passes
+
+crlf_reference_link_passes() {
+  good
+  printf '[c]: a/c.md\r\n' >"$repo/docs/a.md"
+  run --gate
+  exits 0
+}
+check "a reference-style link in a file with CRLF line endings counts" \
+  crlf_reference_link_passes
+
+fenced_link_fails() {
+  good
+  printf '~~~\n[c](a/c.md)\n~~~\n' >"$repo/docs/a.md"
+  run --gate
+  exits 1 && says "REPO-9: docs/a.md does not link to docs/a/c.md"
+}
+check "a link inside a fenced code block does not count" fenced_link_fails
+
+ignored_readme_is_no_parent() {
+  good
+  printf 'docs/a/README.md\n' >"$repo/.gitignore"
+  doc docs/a/README.md 5 c.md
+  doc docs/a.md 800
+  run --gate
+  exits 1 && says "REPO-9: docs/a.md does not link to docs/a/c.md"
+}
+check "a README.md that git ignores is not a folder's parent" \
+  ignored_readme_is_no_parent
 
 root_link_passes() {
   good
