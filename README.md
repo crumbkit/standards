@@ -72,10 +72,26 @@ REPO-4's settings part and REPO-5 are review rules: trew reads no
 network, so it cannot see a repository's settings or a pull request's
 merge.
 
+`bin/docs-tree` judges REPO-6, REPO-8 and REPO-9 in one repository and
+prints a trew/results/v1 document, which `trew report` reads with
+`--results`. Its header says what it counts as a doc, a word and a link.
+It needs only POSIX `sh`, `awk` and `git`. Whether each line of DOCS.md
+says what its doc covers is for review. The reusable workflow
+[.github/workflows/docs-tree.yml](.github/workflows/docs-tree.yml) runs
+the script from the commit of this repository that an adopter's index
+names:
+
+```sh
+bin/docs-tree [--gate] [<repository>]
+```
+
+`--gate` makes it exit 1 when a rule fails.
+
 ## Tests
 
 ```sh
 sh tests/rule-groups.sh
+sh tests/docs-tree.sh
 sh tests/repo-standards.sh
 shellcheck bin/* scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml

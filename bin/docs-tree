@@ -1,0 +1,261 @@
+#!/bin/sh
+# Judges the docs-tree rules of the standard repo-standards in one
+# repository, and prints the results as a trew/results/v1 document on
+# standard output:
+#
+#   bin/docs-tree [--gate] [<dir>]
+#
+# <dir> is the repository's root, the current folder unless given.
+#
+# The docs of the tree are DOCS.md and the Markdown files under docs/,
+# leaving out docs/reference/, docs/decisions/ and docs/commands.md. The
+# script judges:
+#
+#   - REPO-6: DOCS.md exists at the root, and AGENTS.md at the root links
+#     to it. Whether each line says what its doc covers is for review.
+#   - REPO-8: each doc holds at most the words of its level: 400 for
+#     DOCS.md (level 1), 800 for docs/<a>.md (level 2), 1,600 for
+#     docs/<a>/<b>.md (level 3) and 3,200 for docs/<a>/<b>/<c>.md
+#     (level 4). A doc at level 5 or deeper fails. A README.md in a folder
+#     below docs/ counts at the folder's level.
+#   - REPO-9: a chain of relative links from DOCS.md reaches each doc, and
+#     every relative link in each doc leads to a file or folder that
+#     exists. A chain passes only through docs of the tree.
+#
+# The files are those git tracks or would add, as trew counts them, so a
+# file git ignores is neither a doc nor the target of a link. Words are
+# separated by spaces, tabs and line breaks. A link is a Markdown inline
+# link or image `[text](target)` or a reference definition
+# `[label]: target`, outside a fenced code block and outside a code span.
+# A footnote `[^label]: text` is no link. A target with a scheme, such as
+# `https:`, one that starts with `#` or `//`, and one that holds `(` or `)`
+# are not read. A target is read from the linking file's folder, or from
+# the root when it starts with `/`, after its `#` or `?` part is dropped
+# and its percent-escapes are decoded. A link to a folder stands for the
+# folder's README.md when that is a doc.
+#
+# The script prints each failure on standard error as `<rule>: <finding>`.
+# It exits with 0 when it has judged the rules, and with 1 when --gate is
+# given and a rule fails. It exits with 2, printing nothing on standard
+# output, when an argument is unknown, <dir> is not a git work tree or git
+# cannot list its files. It needs only POSIX sh, awk and git. trew refuses
+# a results file that names a rule the adoption map does not bind, so an
+# adopter that runs this script binds all three rules.
+set -eu
+
+usage="usage: docs-tree [--gate] [<dir>]"
+refuse() {
+  echo "docs-tree: $1" >&2
+  exit 2
+}
+
+gate=false
+dir=.
+seen_dir=false
+for argument in "$@"; do
+  case $argument in
+    --gate) gate=true ;;
+    -*) refuse "$usage" ;;
+    *)
+      [ "$seen_dir" = false ] || refuse "$usage"
+      dir=$argument
+      seen_dir=true
+      ;;
+  esac
+done
+
+[ "$(git -C "$dir" rev-parse --is-inside-work-tree 2>/dev/null)" = true ] ||
+  refuse "$dir is not a git work tree"
+root=$(git -C "$dir" rev-parse --show-toplevel)
+
+# Every file git tracks or would add, one per line. -z keeps git from
+# quoting a path that holds a quote or a backslash.
+listing=$(mktemp)
+trap 'rm -f "$listing"' EXIT
+git -C "$root" ls-files -z --cached --others --exclude-standard >"$listing" ||
+  refuse "git cannot list the files of $root"
+
+tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
+  BEGIN {
+    for (i = 0; i < 16; i++) hexval[substr("0123456789abcdef", i + 1, 1)] = i
+    for (i = 10; i < 16; i++) hexval[substr("ABCDEF", i - 9, 1)] = i
+    for (i = 32; i < 127; i++) char[i] = sprintf("%c", i)
+  }
+  function words(path,    line, count, n, i, parts) {
+    count = 0
+    while ((getline line < (root "/" path)) > 0) {
+      n = split(line, parts, /[ \t\r\f\v]+/)
+      for (i = 1; i <= n; i++) if (parts[i] != "") count++
+    }
+    close(root "/" path)
+    return count
+  }
+  function folder(path) {
+    if (path !~ /\//) return ""
+    sub(/\/[^\/]*$/, "", path)
+    return path
+  }
+  # decode(text) replaces each percent-escape of a printable ASCII
+  # character with the character.
+  function decode(text,    out, code) {
+    out = ""
+    while (match(text, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+      code = hexval[substr(text, RSTART + 1, 1)] * 16 + hexval[substr(text, RSTART + 2, 1)]
+      out = out substr(text, 1, RSTART - 1) (code in char ? char[code] : substr(text, RSTART, 3))
+      text = substr(text, RSTART + 3)
+    }
+    return out text
+  }
+  # target(raw) returns the path part of a link destination, or "" when
+  # the link is not read: it has a scheme, starts with # or //, or holds
+  # a parenthesis.
+  function target(raw) {
+    sub(/^[ \t]+/, "", raw)
+    if (raw ~ /^</) { sub(/^</, "", raw); sub(/>.*$/, "", raw) }
+    else sub(/[ \t].*$/, "", raw)
+    if (raw ~ /^[a-zA-Z][a-zA-Z0-9+.-]*:/ || raw ~ /^#/ || raw ~ /^\/\// || raw ~ /[()]/) return ""
+    sub(/[#?].*$/, "", raw)
+    return decode(raw)
+  }
+  # resolve(base, path) returns path read from the folder base, with `.`
+  # and `..` removed, or "\001" when it leaves the root.
+  function resolve(base, path,    n, i, out, depth, part, stack) {
+    if (path ~ /^\//) path = substr(path, 2)
+    else if (base != "") path = base "/" path
+    n = split(path, part, "/")
+    depth = 0
+    for (i = 1; i <= n; i++) {
+      if (part[i] == "" || part[i] == ".") continue
+      if (part[i] == "..") { if (depth == 0) return "\001"; depth--; continue }
+      stack[++depth] = part[i]
+    }
+    out = ""
+    for (i = 1; i <= depth; i++) out = out (i > 1 ? "/" : "") stack[i]
+    return out
+  }
+  # note(path, raw) records the link of path to the destination raw: in
+  # links[path, i] when it leads to a file or folder, and as a REPO-9
+  # finding when it does not and path is a doc of the tree.
+  function note(path, raw,    dest, resolved) {
+    dest = target(raw)
+    if (dest == "") return
+    resolved = resolve(folder(path), dest)
+    if (resolved == "\001") {
+      if (path in doc) fail("REPO-9", path " links to " dest ", which leaves the repository")
+    } else if (resolved != "" && !(resolved in listed) && !(resolved in folders)) {
+      if (path in doc) fail("REPO-9", path " links to " resolved ", which does not exist")
+    } else links[path, ++nlinks[path]] = resolved
+  }
+  # read_links(path) reads the links of one doc. A fence opens on three or
+  # more backticks or tildes indented by at most three spaces, and closes
+  # on a line of at least as many of the same character.
+  function read_links(path,    line, fence, run, rest, raw) {
+    nlinks[path] = 0
+    fence = ""
+    while ((getline line < (root "/" path)) > 0) {
+      sub(/\r$/, "", line)
+      if (fence != "") {
+        if (match(line, /^ ? ? ?(`+|~+)[ \t]*$/)) {
+          run = substr(line, RSTART, RLENGTH)
+          gsub(/[ \t]/, "", run)
+          if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence)) fence = ""
+        }
+        continue
+      }
+      if (match(line, /^ ? ? ?(```+|~~~+)/)) {
+        fence = substr(line, RSTART, RLENGTH)
+        gsub(/ /, "", fence)
+        continue
+      }
+      gsub(/``[^`]*(`[^`]+)*``/, "", line)
+      gsub(/`[^`]*`/, "", line)
+      if (match(line, /^ ? ? ?\[[^]^][^]]*\]:[ \t]*/)) note(path, substr(line, RLENGTH + 1))
+      rest = line
+      # note calls match, which sets RSTART and RLENGTH, so the link is
+      # cut out of rest before note reads it.
+      while (match(rest, /\]\([^)]*\)/)) {
+        raw = substr(rest, RSTART + 2, RLENGTH - 3)
+        rest = substr(rest, RSTART + RLENGTH)
+        note(path, raw)
+      }
+    }
+    close(root "/" path)
+  }
+  function fail(rule, finding) {
+    findings[rule] = findings[rule] (findings[rule] == "" ? "" : "\n") finding
+    printf "%s: %s\n", rule, finding > "/dev/stderr"
+  }
+  # escape(text) returns text as the inside of a JSON string. It works a
+  # character at a time, because awks differ on backslashes in gsub.
+  function escape(text,    out, i, c) {
+    out = ""
+    for (i = 1; i <= length(text); i++) {
+      c = substr(text, i, 1)
+      if (c == "\\") out = out "\\\\"
+      else if (c == "\"") out = out "\\\""
+      else if (c == "\n") out = out "\\n"
+      else if (c == "\t") out = out "\\t"
+      else out = out c
+    }
+    return out
+  }
+  function result(rule, last) {
+    if (findings[rule] == "")
+      printf "  {\"id\": \"repo-standards/%s\", \"result\": \"pass\"}%s\n", rule, last ? "" : ","
+    else
+      printf "  {\"id\": \"repo-standards/%s\", \"result\": \"fail\", \"output\": \"%s\"}%s\n", rule, escape(findings[rule]), last ? "" : ","
+  }
+  $0 == "" { next }
+  {
+    listed[$0] = 1
+    for (above = folder($0); above != "" && !(above in folders); above = folder(above)) folders[above] = 1
+  }
+  $0 == "DOCS.md" || ($0 ~ /^docs\/.*\.md$/ && $0 != "docs/commands.md" && $0 !~ /^docs\/(reference|decisions)\//) {
+    docs[++count] = $0
+    doc[$0] = 1
+  }
+  END {
+    if (!("DOCS.md" in listed)) fail("REPO-6", "DOCS.md does not exist")
+    else if (!("AGENTS.md" in listed)) fail("REPO-6", "AGENTS.md does not exist")
+    else {
+      read_links("AGENTS.md")
+      for (i = 1; i <= nlinks["AGENTS.md"]; i++) if (links["AGENTS.md", i] == "DOCS.md") found = 1
+      if (!found) fail("REPO-6", "AGENTS.md does not link to DOCS.md")
+    }
+
+    for (d = 1; d <= count; d++) {
+      path = docs[d]
+      read_links(path)
+      # node is the path the doc stands for in the tree: its folder, for a
+      # README.md in a folder below docs/.
+      node = path
+      if (path ~ /^docs\/.+\/README\.md$/) node = folder(path)
+      level = path == "DOCS.md" ? 1 : split(node, parts, "/")
+      size = words(path)
+      if (level > 4)
+        fail("REPO-8", path " sits at level " level "; the tree stops at level 4")
+      else if (size > 200 * 2 ^ level)
+        fail("REPO-8", path " holds " size " words; level " level " allows " 200 * 2 ^ level)
+    }
+
+    # A breadth-first walk from DOCS.md over links between docs.
+    if ("DOCS.md" in doc) { queue[1] = "DOCS.md"; reached["DOCS.md"] = 1; tail = 1 }
+    for (head = 1; head <= tail; head++) {
+      path = queue[head]
+      for (i = 1; i <= nlinks[path]; i++) {
+        next_doc = links[path, i]
+        if (!(next_doc in doc) && ((next_doc "/README.md") in doc)) next_doc = next_doc "/README.md"
+        if ((next_doc in doc) && !(next_doc in reached)) { reached[next_doc] = 1; queue[++tail] = next_doc }
+      }
+    }
+    for (d = 1; d <= count; d++)
+      if (!(docs[d] in reached)) fail("REPO-9", docs[d] " is not reached from DOCS.md")
+
+    print "{\"schema\": \"trew/results/v1\", \"rules\": ["
+    result("REPO-6", 0)
+    result("REPO-8", 0)
+    result("REPO-9", 1)
+    print "]}"
+    if (gate == "true" && (findings["REPO-6"] != "" || findings["REPO-8"] != "" || findings["REPO-9"] != "")) exit 1
+  }
+'
