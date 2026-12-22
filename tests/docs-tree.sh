@@ -340,6 +340,20 @@ comment_link_does_not_count() {
 }
 check "a link inside an HTML comment is not read" comment_link_does_not_count
 
+comment_opener_in_code_span_opens_no_comment() {
+  good
+  # docs/a.md reaches docs/a/c.md only through the link after the code
+  # span, and the broken link on the next line must still be read.
+  # The backticks are Markdown, not shell.
+  # shellcheck disable=SC2016
+  printf 'A comment opens with `<!--` and ``a ` <!--``.\n[c](a/c.md)\n[e](gone.md)\n' >"$repo/docs/a.md"
+  run --gate
+  exits 1 && says "REPO-9: docs/a.md links to docs/gone.md, which does not exist" &&
+    ! says "docs/a/c.md is not reached"
+}
+check "a comment opener inside a code span opens no comment" \
+  comment_opener_in_code_span_opens_no_comment
+
 escaped_bracket_is_no_link() {
   good
   printf '[c](a/c.md) and \\[d\\](gone.md)\n' >"$repo/docs/a.md"

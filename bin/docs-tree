@@ -154,14 +154,47 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
       if (path in doc) fail("REPO-9", path " links to " resolved ", which does not exist")
     } else links[path, ++nlinks[path]] = resolved
   }
+  # strip(line) returns line without its code spans and HTML comments,
+  # read left to right, so a <!-- inside a code span opens no comment and
+  # a backtick inside a comment opens no code span. A code span closes on
+  # the next run of exactly as many backticks; a run with no such close is
+  # plain text. A comment with no --> on the line hides the rest of the
+  # line and sets comment, so read_links skips lines up to the -->.
+  function strip(line,    out, b, c, n, rest, k) {
+    out = ""
+    while (1) {
+      b = index(line, "`")
+      c = index(line, "<!--")
+      if (c > 0 && (b == 0 || c < b)) {
+        out = out substr(line, 1, c - 1)
+        k = index(substr(line, c + 4), "-->")
+        if (k == 0) { comment = 1; return out }
+        line = substr(line, c + k + 6)
+      } else if (b > 0) {
+        out = out substr(line, 1, b - 1)
+        match(substr(line, b), /^`+/)
+        n = RLENGTH
+        rest = substr(line, b + n)
+        k = 0
+        while (match(rest, /`+/)) {
+          k += RSTART + RLENGTH - 1
+          if (RLENGTH == n) break
+          rest = substr(rest, RSTART + RLENGTH)
+        }
+        if (RSTART > 0 && RLENGTH == n) line = substr(line, b + n + k)
+        else { out = out substr(line, b, n); line = substr(line, b + n) }
+      } else return out line
+    }
+  }
   # read_links(path) reads the links of one doc. It looks for a fence
   # after dropping the indent and blockquote markers of the line and, for
   # an opening fence, a list marker, so a fence in a quote or a list item
   # counts. A fence opens on three or more backticks or tildes, and the
   # info string of a backtick fence holds no backtick. It closes on a line of
   # at least as many of the same character and nothing else. An HTML
-  # comment and a backslash-escaped bracket hold no link.
-  function read_links(path,    line, bare, fence, run, rest, raw, comment, i, j) {
+  # comment, a code span and a backslash-escaped bracket hold no link.
+  # comment is global, because strip sets it.
+  function read_links(path,    line, bare, fence, run, rest, raw, i) {
     nlinks[path] = 0
     fence = ""
     comment = 0
@@ -183,11 +216,7 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
         line = substr(line, i + 3)
         comment = 0
       }
-      while ((i = index(line, "<!--")) > 0) {
-        j = index(substr(line, i + 4), "-->")
-        if (j == 0) { line = substr(line, 1, i - 1); comment = 1; break }
-        line = substr(line, 1, i - 1) substr(line, i + j + 6)
-      }
+      line = strip(line)
       sub(/^([-*+]|[0-9]+[.)])[ \t]+/, "", bare)
       if (!comment && match(bare, /^(```+|~~~+)/)) {
         run = substr(bare, 1, RLENGTH)
@@ -198,8 +227,6 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
       }
       gsub(/\\\[/, "", line)
       gsub(/\\\]/, "", line)
-      gsub(/``[^`]*(`[^`]+)*``/, "", line)
-      gsub(/`[^`]*`/, "", line)
       if (match(line, /^ ? ? ?\[[^]^][^]]*\]:[ \t]*/)) note(path, substr(line, RLENGTH + 1))
       rest = line
       # note calls match, which sets RSTART and RLENGTH, so the link is
