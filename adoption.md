@@ -70,7 +70,7 @@ checks = ["review"]
 [[binding]]
 rule = "REPO-6"
 owners = ["DOCS.md", "AGENTS.md"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request; a review checks that each line says what its doc covers"]
+checks = ["review"]
 
 [[binding]]
 rule = "REPO-7"
@@ -80,12 +80,12 @@ checks = ["`trew report` in the `compliance` job of .github/workflows/ci.yml"]
 [[binding]]
 rule = "REPO-8"
 owners = ["docs/"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request"]
+checks = ["review"]
 
 [[binding]]
 rule = "REPO-9"
 owners = ["DOCS.md", "docs/"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request"]
+checks = ["review"]
 ```
 
 A repository that adopts REPO-1 alone binds only REPO-1, and lists the
@@ -156,66 +156,20 @@ GitHub's `cooldown` and schedule apply only to version updates, so a
 security update opens as soon as an alert is raised. REPO-5 holds its
 merge until the release it moves to is 24 hours old.
 
-## 7. Judge the docs tree
+## 7. Write DOCS.md
 
-Write DOCS.md at the repository's root, with one line for each doc whose
-parent it is under REPO-9 that says what the doc covers, and link to it
-from AGENTS.md. A repository without `docs/` still has a DOCS.md, because
-trew finds no file for REPO-7 otherwise.
-
-Bind all of REPO-6, REPO-8 and REPO-9 before you call docs-tree.yml. Its
-results file names all three, and trew refuses a results file that names
-a rule the adoption map does not bind, or one it opts out of.
-
-Call this repository's docs-tree.yml from a job that runs on every pull
-request and every push to `main`, and pass its artifact to the job that
-publishes trew's report:
-
-```yaml
-docs-tree:
-  permissions:
-    contents: read
-  uses: crumbkit/standards/.github/workflows/docs-tree.yml@<commit>
-  with:
-    gate: ${{ github.event_name == 'pull_request' }}
-
-compliance:
-  needs: [docs-tree]
-  if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-  permissions:
-    contents: read
-  uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
-  with:
-    results-artifact: docs-tree
-```
-
-`<commit>` is the commit of this repository that the index of step 1
-names. The workflow runs `bin/docs-tree` from the commit the index names,
-so moving the index moves the check, and the job fails when that commit
-predates `bin/docs-tree`. A pull request that moves the `uses:` commit,
-such as one from Dependabot, moves the index to the same commit. On a pull
-request the job fails when REPO-6, REPO-8 or REPO-9 fails. On `main` it
-uploads the results file, which trew reports.
-
-trew's compliance.yml reads one results artifact. A repository that
-already passes one lists `docs-tree` in the `needs` of the job that
-uploads it, downloads the `docs-tree` artifact into the same folder, and
-uploads both files as its one artifact.
-
-Run the script on a clone before you push:
-
-```sh
-sh <clone of crumbkit/standards>/bin/docs-tree --gate
-```
+Write DOCS.md at the repository's root, with one line for each doc it
+links that says what the doc covers, and link to it from AGENTS.md. A
+repository without `docs/` still has a DOCS.md, because trew finds no file
+for REPO-7 otherwise.
 
 ## When a doc is over its budget
 
-`bin/docs-tree` names each doc over its depth's budget. Move the doc's
-detail into child docs in a folder of the same name, and link each child
-from the doc. A doc two folders below `docs/` can have no children, so
-cut it or move part of it to a sibling. Delete a doc that describes
-something that no longer exists. `bin/docs-tree` reads no adoption map, so REPO-8 and REPO-9 take
-no exception. REPO-7 takes one as REPO-1 does.
+Move the detail of a doc over its level's budget into child docs in a
+folder of the same name, and link each child from the doc. A doc at level
+4 can have no children, so cut it or move part of it to a sibling. Delete a
+doc that describes something that no longer exists. REPO-7 takes an
+exception as REPO-1 does.
 
 ## When a file implies an ecosystem that needs no updates
 

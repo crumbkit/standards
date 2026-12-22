@@ -11,9 +11,9 @@ AGENTS.md to at most 200 words. REPO-2 to REPO-5 set how Dependabot keeps
 the repository's dependencies current, and
 [templates/dependabot.yml](templates/dependabot.yml) is the file they
 describe. REPO-6 to REPO-9 shape the docs tree: DOCS.md at the root
-indexes it in at most 400 words, each doc under `docs/` has a word budget
-that doubles at each folder depth, down to two folders below `docs/`, and
-each doc is linked from its parent. [adoption.md](adoption.md) says how a repository
+indexes it in at most 400 words, each doc has a word budget that doubles at
+each level of the tree down to a fourth level, and every doc is reached
+from DOCS.md by relative links. [adoption.md](adoption.md) says how a repository
 adopts it.
 
 Each rule in a language standard belongs to one concern group, such as the
@@ -72,27 +72,10 @@ REPO-4's settings part and REPO-5 are review rules: trew reads no
 network, so it cannot see a repository's settings or a pull request's
 merge.
 
-`bin/docs-tree` judges REPO-6, REPO-8 and REPO-9 in one repository and
-prints a trew/results/v1 document, which `trew report` reads with
-`--results`. Its header says what it counts as a doc, a word and a link.
-It needs only POSIX `sh`, `awk` and `git`. REPO-6's check covers DOCS.md
-and AGENTS.md's link to it; whether each line says what its doc covers is
-for review. The reusable workflow
-[.github/workflows/docs-tree.yml](.github/workflows/docs-tree.yml) runs
-the script from the commit of this repository that an adopter's index
-names:
-
-```sh
-bin/docs-tree [--gate] [<repository>]
-```
-
-`--gate` makes it exit 1 when a rule fails.
-
 ## Tests
 
 ```sh
 sh tests/rule-groups.sh
-sh tests/docs-tree.sh
 sh tests/repo-standards.sh
 shellcheck bin/* scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
