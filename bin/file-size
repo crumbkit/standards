@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# Judges REPO-12 of repo-standards. Usage: bin/file-size <base-commit>
+#
+# The script compares each source file at HEAD with the same file at the
+# merge base of HEAD and <base-commit>, and follows a rename back to its old
+# path. <base-commit> is a pull request's base, or merge_group.base_sha in a
+# merge queue; any name git reads as a commit works. A file renamed from a
+# path the script leaves out counts as new, with a base length of 0.
+#
+# It fails when a file goes from 400 lines or fewer, or from not existing,
+# to more than 400 lines, or when a file already over 400 lines gets longer.
+# A file over the limit that keeps its length or shrinks passes. Growth on
+# the base after the merge base is not compared, so a pull request answers
+# only for its own lines.
+#
+# A source file has one of the extensions rs, star, ts, tsx, js, jsx, mjs,
+# swift, py, sh, rb, go and kt. Left out are tests.rs, *_tests.rs,
+# *_spec.rb, *.test.*, *.spec.*, *_test.*, test_*.py, files under a tests/,
+# test/, __tests__/, Tests/, spec/, benches/, fixtures/ or vendor/ folder,
+# and files that .gitattributes at the commit marks linguist-generated or
+# linguist-vendored. A line is ended by a line feed, and a last line without
+# one counts.
+#
+# Each path prints in double quotes, with a backslash before a quote, a
+# backslash or a #, and each control character as an escape such as \n, so
+# a path always prints on one line and no printed line holds ##[.
+#
+# Exit status: 0 when every file passes, 1 when a file breaks the limit, 2
+# when the base or the merge base cannot be found, or when git cannot read a
+# tree or a file it needs.
+set -euo pipefail
+
+limit=400
+
+# quoted <text> prints <text> in double quotes, escaping a quote, a
+# backslash, a # and each control character.
+quoted() {
+  local text="$1" out="" char code i LC_ALL=C
+  for ((i = 0; i < ${#text}; i++)); do
+    char="${text:i:1}"
+    case "$char" in
+      '"') out+='\"' ;;
+      \\) out+="\\\\" ;;
+      '#') out+='\#' ;;
+      $'\n') out+='\n' ;;
+      $'\t') out+='\t' ;;
+      $'\r') out+='\r' ;;
+      [[:cntrl:]])
+        printf -v code '\\%03o' "'$char"
+        out+="$code"
+        ;;
+      *) out+="$char" ;;
+    esac
+  done
+  printf '"%s"' "$out"
+}
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: bin/file-size <base-commit>, such as a pull request's base commit or merge_group.base_sha" >&2
+  exit 2
+fi
+base="$1"
+
+# Paths below are relative to the repository's top level, so the script
+# checks the same files from any folder of the checkout.
+if ! top="$(git rev-parse --show-toplevel)"; then
+  echo "file-size: run the script inside a git checkout" >&2
+  exit 2
+fi
+cd "$top"
+
+if ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+  echo "file-size: the base $(quoted "$base") names no commit; fetch it first, or check out with 'fetch-depth: 0'" >&2
+  exit 2
+fi
+
+if ! merge_base="$(git merge-base HEAD "$base")"; then
+  if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+    echo "file-size: this checkout is shallow, so HEAD and the base share no fetched commit; fetch full history with 'git fetch --unshallow', or in GitHub Actions check out with 'fetch-depth: 0'" >&2
+  else
+    echo "file-size: HEAD and the base share no commit, so there is no merge base to compare with" >&2
+  fi
+  exit 2
+fi
+
+diff_file="$(mktemp)"
+attr_file="$(mktemp)"
+trap 'rm -f "$diff_file" "$attr_file"' EXIT
+
+# marked <commit> <path> succeeds when .gitattributes at <commit> marks
+# <path> linguist-generated or linguist-vendored. check-attr -z prints path,
+# attribute and value for each attribute, each ended by a NUL; the output
+# goes to a file, so a failure of git stops the script.
+marked() {
+  local _ value
+  if ! git check-attr -z --source "$1" linguist-generated linguist-vendored -- "$2" >"$attr_file"; then
+    echo "file-size: git could not read the attributes of $(quoted "$2") at $1" >&2
+    exit 2
+  fi
+  while IFS= read -r -d '' _ && IFS= read -r -d '' _ && IFS= read -r -d '' value; do
+    case "$value" in
+      set | true) return 0 ;;
+    esac
+  done <"$attr_file"
+  return 1
+}
+
+# counted <commit> <path> succeeds for a source file that REPO-12 counts.
+counted() {
+  local path="$2" name
+  name="${path##*/}"
+  case "$name" in
+    *.rs | *.star | *.ts | *.tsx | *.js | *.jsx | *.mjs | *.swift | *.py | *.sh | *.rb | *.go | *.kt) ;;
+    *) return 1 ;;
+  esac
+  case "$name" in
+    tests.rs | *_tests.rs | *_spec.rb | *.test.* | *.spec.* | *_test.* | test_*.py) return 1 ;;
+  esac
+  case "/$path" in
+    */tests/* | */test/* | */__tests__/* | */Tests/* | */spec/* | */benches/* | */fixtures/* | */vendor/*) return 1 ;;
+  esac
+  if marked "$1" "$path"; then
+    return 1
+  fi
+  return 0
+}
+
+# line_count <commit> <path> prints the number of lines of <path> at
+# <commit>. It exits 2 when git cannot read the file.
+line_count() {
+  local count
+  if ! count="$(git cat-file blob "$1:$2" | awk 'END { print NR }')"; then
+    echo "file-size: git could not read $(quoted "$2") at $1" >&2
+    exit 2
+  fi
+  echo "$count"
+}
+
+breaks=()
+
+# check <base-path or empty> <head-path> compares one file.
+check() {
+  local old_path="$1" new_path="$2" before=0 after name
+  counted HEAD "$new_path" || return 0
+  after="$(line_count HEAD "$new_path")" || exit 2
+  [ "$after" -gt "$limit" ] || return 0
+  # A file the script left out at the base, such as tests/suite.rs renamed
+  # to src/suite.rs, counts as new, so its base length is 0.
+  if [ -n "$old_path" ] && counted "$merge_base" "$old_path"; then
+    before="$(line_count "$merge_base" "$old_path")" || exit 2
+  fi
+  name="$(quoted "$new_path")"
+  if [ -z "$old_path" ]; then
+    breaks+=("$name: 0 -> $after lines, a new file over the limit of $limit; remove $((after - limit)) lines or split it. If it moved from another path, move it in a pull request of its own and change it in the next, so git follows the rename")
+  elif [ "$before" -le "$limit" ]; then
+    breaks+=("$name: $before -> $after lines, which crosses the limit of $limit; remove $((after - limit)) lines or split the file so each part has at most $limit lines")
+  elif [ "$after" -gt "$before" ]; then
+    breaks+=("$name: $before -> $after lines, which grows a file already over the limit of $limit; remove $((after - before)) lines, or split it")
+  fi
+}
+
+# git diff -z prints a status, then one path, or two paths for a rename,
+# each ended by a NUL. The output goes to a file first, so a failure of git
+# stops the script before the loop reads a partial or empty list.
+if ! git diff -z --no-ext-diff --name-status --find-renames --diff-filter=AMRT "$merge_base" HEAD >"$diff_file"; then
+  echo "file-size: git diff failed, so the script cannot tell which files changed" >&2
+  exit 2
+fi
+
+while IFS= read -r -d '' status; do
+  case "$status" in
+    R*)
+      IFS= read -r -d '' old_path
+      IFS= read -r -d '' new_path
+      check "$old_path" "$new_path"
+      ;;
+    A*)
+      IFS= read -r -d '' new_path
+      check "" "$new_path"
+      ;;
+    *)
+      IFS= read -r -d '' new_path
+      check "$new_path" "$new_path"
+      ;;
+  esac
+done <"$diff_file"
+
+if [ "${#breaks[@]}" -eq 0 ]; then
+  echo "file-size: no source file crossed $limit lines or grew while over it"
+  exit 0
+fi
+
+echo "file-size: ${#breaks[@]} source file(s) break the $limit-line limit of REPO-12, compared with $(git rev-parse --short "$merge_base"):"
+for line in "${breaks[@]}"; do
+  echo "  $line"
+done
+exit 1

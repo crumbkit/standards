@@ -1,0 +1,81 @@
+# The file-size job a repository calls to judge REPO-12 of repo-standards
+# on its pull requests and in its merge queue. It runs bin/file-size from
+# the commit of crumbkit/standards that the caller's index names, so moving
+# the index's pin moves the check too. It fails when a source file breaks
+# REPO-12, and uploads nothing.
+#
+# A caller runs it on every pull request, and on merge_group when the
+# repository has a merge queue, and requires its check:
+#
+#   file-size:
+#     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+#     permissions:
+#       contents: read
+#     uses: crumbkit/standards/.github/workflows/file-size.yml@<commit>
+#
+# <commit> is a commit of crumbkit/standards that holds this file. Name
+# the commit the index names, so one commit is pinned, and move both
+# together.
+#
+# The job compares HEAD with the pull request's base commit, or with
+# merge_group.base_sha in a merge queue, so the checkout fetches the whole
+# history. Any other event, pull_request_target included, fails the job.
+name: File size
+
+on:
+  workflow_call:
+    inputs:
+      index:
+        description: >-
+          The caller's index of repo-standards, from its root. Its
+          `commit` names the commit of crumbkit/standards whose
+          bin/file-size runs.
+        type: string
+        default: standards/repo-standards.toml
+
+# The job grants only the permissions it needs.
+permissions: {}
+
+jobs:
+  file-size:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # actions/checkout reads the caller's repository.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: download file-size
+        env:
+          INDEX: ${{ inputs.index }}
+        run: |
+          commit=$(sed -n 's/^commit = "\([0-9a-f]\{40\}\)"$/\1/p' "$INDEX")
+          if [ -z "$commit" ]; then
+            echo "file-size: $INDEX names no commit of crumbkit/standards" >&2
+            exit 1
+          fi
+          if ! curl -fsSL --retry 3 -o "$RUNNER_TEMP/file-size" \
+            "https://raw.githubusercontent.com/crumbkit/standards/$commit/bin/file-size"; then
+            echo "file-size: crumbkit/standards at $commit, the commit $INDEX names, has no bin/file-size; move the index to a newer commit" >&2
+            exit 1
+          fi
+      # The base reaches the script through env, so no expression is
+      # interpolated into a shell command.
+      - name: judge
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request | merge_group) ;;
+            *)
+              echo "file-size: the event $GITHUB_EVENT_NAME is not pull_request or merge_group; call this workflow on those two events only" >&2
+              exit 1
+              ;;
+          esac
+          if [ -z "$BASE" ]; then
+            echo "file-size: the $GITHUB_EVENT_NAME event gave no base commit" >&2
+            exit 1
+          fi
+          bash "$RUNNER_TEMP/file-size" "$BASE"

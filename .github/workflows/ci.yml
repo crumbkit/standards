@@ -1,4 +1,4 @@
-# Runs the tests of bin/rule-groups, bin/docs-tree and the standard repo-standards,
+# Runs the tests of bin/rule-groups, bin/docs-tree, bin/file-size and the standard repo-standards,
 # shellchecks the scripts, and checks the Dependabot template. `compliance`
 # uploads trew's report of standards.toml from every run on main that is not
 # a pull request.
@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       # shellcheck-py packages one shellcheck release, so the version is pinned.
-      - run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups bin/docs-tree scripts/compliance-results.sh tests/rule-groups.sh tests/docs-tree.sh tests/repo-standards.sh tests/compliance-results.sh
+      - run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups bin/docs-tree bin/file-size scripts/compliance-results.sh tests/rule-groups.sh tests/docs-tree.sh tests/file-size.sh tests/repo-standards.sh tests/compliance-results.sh
 
   tests:
     runs-on: ubuntu-24.04
@@ -49,6 +49,7 @@ jobs:
           persist-credentials: false
       - run: sh tests/rule-groups.sh
       - run: sh tests/docs-tree.sh
+      - run: bash tests/file-size.sh
       - run: sh tests/repo-standards.sh
       - run: sh tests/compliance-results.sh
 

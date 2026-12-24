@@ -11,6 +11,8 @@
 # line and ID, or when an ID table has no Group column, naming the file and
 # the table's header line.
 # Exits 2 when the arguments, the profiles or the group list cannot be read.
+# Each printed name, ID and message has a backslash before each backslash
+# and #, and each control character as a \u escape such as \u000d.
 #
 # The group list reader is a small awk reader of a subset of TOML: comments,
 # blank lines, [[group]] headers, and single-line id = "..." and
@@ -73,16 +75,32 @@ function cells(line,    n, i, parts) {
   }
   return n
 }
+# shown(text) returns text with a backslash before each backslash and #, and
+# each control character as its \u escape, so a name or a cell prints on one
+# line and holds no ##[.
+function shown(text,    out, i, c) {
+  out = ""
+  for (i = 1; i <= length(text); i++) {
+    c = substr(text, i, 1)
+    if (c == "\\" || c == "#") out = out "\\" c
+    else if (c in control) out = out control[c]
+    else out = out c
+  }
+  return out
+}
 function groupfail(msg, line) {
-  printf "rule-groups: %s:%d: %s\n", groups, line, msg > "/dev/stderr"
+  printf "rule-groups: %s:%d: %s\n", shown(groups), line, shown(msg) > "/dev/stderr"
   status = 2
   exit 2
 }
 function rowfail(msg) {
-  printf "rule-groups: %s:%d: %s\n", FILENAME, FNR, msg > "/dev/stderr"
+  printf "rule-groups: %s:%d: %s\n", shown(FILENAME), FNR, shown(msg) > "/dev/stderr"
   status = 1
 }
-BEGIN { status = 0; groups = ENVIRON["groups"] }
+BEGIN {
+  status = 0; groups = ENVIRON["groups"]
+  for (i = 1; i < 32; i++) control[sprintf("%c", i)] = sprintf("\\u%04x", i)
+}
 FILENAME == groups {
   if ($0 ~ /^[ \t]*(#.*)?$/) next
   if ($0 ~ /^\[\[group\]\][ \t]*$/) {
@@ -126,7 +144,7 @@ FNR == 1 { in_table = 0 }
   if (group ~ /^`.*`$/) group = trim(substr(group, 2, length(group) - 2))
   if (group == "") { rowfail(id " has an empty Group cell"); next }
   if (!(group in known)) { rowfail(id " names the group \"" group "\", which " groups " does not list"); next }
-  print id, group
+  print shown(id), group
   next
 }
 { in_table = 0 }
