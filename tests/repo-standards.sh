@@ -2,7 +2,8 @@
 # check calls each test function by name, which shellcheck cannot follow.
 # shellcheck disable=SC2329
 # Tests the standard repo-standards that this repository holds in
-# profiles/: its rules and their groups, and its one word limit. Each test
+# profiles/: its rules and their groups, its word limits, its Dependabot
+# checks and template, and its secrets checks. Each test
 # prints "ok" or "FAIL" with its name, and the script exits 1 when any test
 # fails.
 set -u
@@ -173,6 +174,47 @@ template() {
   status=$?
 }
 
+# secrets <standard-dir> checks <standard-dir>/profiles/secrets.toml: every
+# [[secrets]] names a rule of the standard's profiles and one of the checks
+# records and rotation, each check once, and only a records check gives
+# `exempt`. It prints "<rule> <check>" for each check in file order in $out,
+# and keeps its exit status in $status and its message in $err. The reader
+# takes the subset of TOML that secrets.toml uses: comments, blank lines,
+# [[secrets]] headers, single-line rule and check strings, and a
+# single-line exempt array of strings.
+secrets() {
+  sh bin/rule-groups "$1" >"$out" 2>"$err" || { status=2; return; }
+  cp "$out" "$out.ids"
+  awk '
+    function fail(message) { printf "%s\n", message; bad = 1 }
+    function close_table() {
+      if (!open) return
+      if (!(rule in ids)) fail(file ": the secrets check at line " start " names the rule \"" rule "\", which the profiles lack")
+      if (check != "records" && check != "rotation") fail(file ": the secrets check at line " start " has check \"" check "\", not records or rotation")
+      if (check in checks) fail(file ": the check " check " is named twice")
+      if (exempt && check != "records") fail(file ": the " check " check at line " start " gives exempt, which only a records check takes")
+      checks[check] = 1
+      listed[++count] = rule " " check
+      open = 0; rule = ""; check = ""; exempt = 0
+    }
+    FILENAME != file { ids[$1] = 1; next }
+    /^[ \t]*(#.*)?$/ { next }
+    /^\[\[secrets\]\][ \t]*$/ { close_table(); open = 1; start = FNR; next }
+    open && /^rule = "[^"]*"$/ { rule = $0; sub(/^rule = "/, "", rule); sub(/"$/, "", rule); next }
+    open && /^check = "[^"]*"$/ { check = $0; sub(/^check = "/, "", check); sub(/"$/, "", check); next }
+    open && /^exempt = \[("[A-Za-z0-9_]+"(, "[A-Za-z0-9_]+")*)?\]$/ { exempt = 1; next }
+    { fail(FILENAME ":" FNR ": cannot read this line") }
+    END {
+      close_table()
+      if (!count && !bad) fail(file ": no [[secrets]] table")
+      for (i = 1; i <= count; i++) print listed[i] > "/dev/stderr"
+      exit bad
+    }
+  ' file="$1/profiles/secrets.toml" "$out.ids" "$1/profiles/secrets.toml" >"$err" 2>"$out"
+  status=$?
+  rm -f "$out.ids"
+}
+
 profile_names_repo_1_in_size() {
   sh bin/rule-groups . >"$out" 2>"$err"
   status=$?
@@ -184,9 +226,11 @@ REPO-5 dependencies
 REPO-6 design
 REPO-7 size
 REPO-8 size
-REPO-9 design"
+REPO-9 design
+REPO-10 security
+REPO-11 security"
 }
-check "the profile holds REPO-1 to REPO-9 in their groups" \
+check "the profile holds REPO-1 to REPO-11 in their groups" \
   profile_names_repo_1_in_size
 
 limit_holds_agents_md_and_docs_md() {
@@ -300,6 +344,38 @@ template_unlisted_ecosystem_fails() {
 }
 check "a template entry of an unlisted ecosystem fails naming it" \
   template_unlisted_ecosystem_fails
+
+secrets_check_repo_10_and_11() {
+  secrets .
+  exits 0 && prints "REPO-10 records
+REPO-11 rotation" &&
+    grep -qx 'exempt = \["GITHUB_TOKEN"\]' profiles/secrets.toml
+}
+check "secrets.toml checks REPO-10 records, exempting GITHUB_TOKEN, and REPO-11 rotation" \
+  secrets_check_repo_10_and_11
+
+# The twin of the secrets.toml refusals below: a records check and a rotation
+# check of two rules that the profile lists.
+secrets_known_passes() {
+  secrets "$fixtures/secrets-known"
+  exits 0 && prints "REPO-10 records
+REPO-11 rotation"
+}
+check "a secrets check whose rule the profile lists passes" secrets_known_passes
+
+secrets_unknown_rule_fails() {
+  secrets "$fixtures/secrets-unknown-rule"
+  exits 1 && says "REPO-12"
+}
+check "a secrets check of a rule the profile lacks fails naming the rule" \
+  secrets_unknown_rule_fails
+
+secrets_exempt_on_rotation_fails() {
+  secrets "$fixtures/secrets-exempt-on-rotation"
+  exits 1 && says "rotation check at line .* gives exempt"
+}
+check "a rotation check that gives exempt fails naming it" \
+  secrets_exempt_on_rotation_fails
 
 rule_groups_tests_pass() {
   sh tests/rule-groups.sh >"$out" 2>"$err"

@@ -13,8 +13,11 @@ the repository's dependencies current, and
 describe. REPO-6 to REPO-9 shape the docs tree: DOCS.md at the root
 indexes it in at most 400 words, each doc has a word budget that doubles at
 each level of the tree down to a fourth level, and every doc is reached
-from DOCS.md by relative links. [adoption.md](adoption.md) says how a repository
-adopts it.
+from DOCS.md by relative links. REPO-10 and REPO-11, in the group
+`security`, require a record of every secret the repository uses or stores
+in `secrets.toml`, with its reason, scope and lifecycle, and a script or
+workflow that replaces each secret that gives access on the schedule its
+record states. [adoption.md](adoption.md) says how a repository adopts it.
 
 Each rule in a language standard belongs to one concern group, such as the
 language version a project pins. Tools that report on rules can then show a
@@ -65,12 +68,19 @@ REPO-1 and REPO-7.
 [profiles/dependabot.toml](profiles/dependabot.toml) names the rules trew
 checks against `.github/dependabot.yml`, and lists every Dependabot
 `package-ecosystem` value with the files that imply it and whether GitHub
-offers security updates for it. trew's `scripts/write-index` reads all
-three into an adopter's index.
+offers security updates for it.
+[profiles/secrets.toml](profiles/secrets.toml) names the rules trew
+checks against a repository's `secrets.toml`, its workflows and its
+Dependabot file, and the names that need no record. trew's
+`scripts/write-index` reads all four into an adopter's index.
 
 REPO-4's settings part and REPO-5 are review rules: trew reads no
 network, so it cannot see a repository's settings or a pull request's
-merge.
+merge. trew 0.7.0 or newer checks that each secret name a workflow or the
+Dependabot file uses has a full record and that each secret that gives
+access names a rotation script git tracks. Whether a record is true,
+whether the script works, and secrets read outside those files are for
+review.
 
 `bin/docs-tree` judges REPO-6, REPO-8 and REPO-9 in one repository and
 prints a trew/results/v1 document, which `trew report` reads with
