@@ -283,6 +283,23 @@ id_with_carriage_return_prints_escaped() {
 check "an ID that holds a carriage return prints it as \\u000d" \
   id_with_carriage_return_prints_escaped
 
+id_starting_with_colon_prints_escaped() {
+  odd_profile base.md '::error::x' build
+  run "$odd" "$groups"
+  exits 0 && prints '\::error::x build'
+}
+check "an ID that starts with a colon prints a backslash before it" \
+  id_starting_with_colon_prints_escaped
+
+# The twin of the test above: a colon after the first character prints as is.
+id_with_inner_colons_prints_as_is() {
+  odd_profile base.md 'BASE::1' build
+  run "$odd" "$groups"
+  exits 0 && prints 'BASE::1 build'
+}
+check "an ID whose colons follow its first character prints as written" \
+  id_with_inner_colons_prints_as_is
+
 rm -rf "$odd"
 
 # The repository's own list. The reader refuses a duplicate id or a missing
