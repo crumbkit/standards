@@ -40,7 +40,9 @@
 # and its percent-escapes are decoded. A link to a folder stands for the
 # folder's README.md when that is a doc.
 #
-# The script prints each failure on standard error as `<rule>: <finding>`.
+# The script prints each failure on standard error as `<rule>: <finding>`,
+# with a backslash before each backslash and #, and each control character
+# as a \u escape such as \u000d.
 # It exits with 0 when it has judged the rules, and with 1 when --gate is
 # given and a rule fails. It exits with 2, printing nothing on standard
 # output, when an argument is unknown, <dir> is not a git work tree or git
@@ -241,7 +243,21 @@ tr '\000' '\n' <"$listing" | awk -v root="$root" -v gate="$gate" '
   }
   function fail(rule, finding) {
     findings[rule] = findings[rule] (findings[rule] == "" ? "" : "\n") finding
-    printf "%s: %s\n", rule, finding > "/dev/stderr"
+    printf "%s: %s\n", rule, shown(finding) > "/dev/stderr"
+  }
+  # shown(text) returns text as a line of standard error shows it: a
+  # backslash and a # with a backslash before them, and each control
+  # character as its \u escape, so a path or a link prints on one line
+  # and holds no ##[.
+  function shown(text,    out, i, c) {
+    out = ""
+    for (i = 1; i <= length(text); i++) {
+      c = substr(text, i, 1)
+      if (c == "\\" || c == "#") out = out "\\" c
+      else if (c in control) out = out control[c]
+      else out = out c
+    }
+    return out
   }
   # escape(text) returns text as the inside of a JSON string. It works a
   # character at a time, because awks differ on backslashes in gsub.

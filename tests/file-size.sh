@@ -192,6 +192,18 @@ write gen/api.ts 1000
 commit add
 expect "a 1000-line file marked linguist-generated=false fails" 1 '"gen/api.ts": 0 -> 1000 lines'
 
+# The attributes come from each commit's own .gitattributes: a file the base
+# marks linguist-generated, whose mark the branch removes, counts from 0.
+new_repo
+echo "gen/** linguist-generated" >.gitattributes
+write gen/api.ts 1000
+commit generated
+head_branch
+git rm -q .gitattributes
+sed -i.bak 's/line 5$/line five/' gen/api.ts && rm gen/api.ts.bak
+commit unmark
+expect "a 1000-line file whose linguist-generated mark the branch removes fails" 1 '"gen/api.ts": 0 -> 1000 lines'
+
 # A production file beside a test file fails, and only it is named.
 new_repo
 head_branch
@@ -219,6 +231,23 @@ else
 fi
 new_file 'src/say "hi"\.rs' 401 "a path with a quote and a backslash prints them escaped" 1 '"src/say \"hi\"\\.rs": 0 -> 401 lines'
 new_file $'src/tab\there.rs' 401 "a path with a tab prints it as \\t" 1 '"src/tab\there.rs": 0 -> 401 lines'
+
+# A # in a path prints as \#, so no printed line holds ##[ from a path.
+new_file 'src/a##[error]b.rs' 401 "a path with ##[ prints each # as \\#" 1 '"src/a\#\#[error]b.rs": 0 -> 401 lines'
+if grep -qF '##[' <<<"$output"; then
+  fail "no printed line holds ##[ from a path" "a line holds ##["
+else
+  echo "ok   no printed line holds ##[ from a path"
+fi
+new_repo
+head_branch
+base='no##[such'
+expect "a base that holds ##[ prints each # as \\#" 2 '"no\#\#[such" names no commit'
+if grep -qF '##[' <<<"$output"; then
+  fail "no printed line holds ##[ from the base" "a line holds ##["
+else
+  echo "ok   no printed line holds ##[ from the base"
+fi
 
 # A renamed file of 1,200 lines whose new path has a space passes.
 new_repo
@@ -380,7 +409,7 @@ for depth in 1 full; do
   if [ "$depth" = full ]; then
     expect "the same repository with full history passes" 0
   else
-    expect "a shallow clone exits 2" 2 "fetch-depth: 0"
+    expect "a shallow clone exits 2 and says the checkout is shallow" 2 "this checkout is shallow"
   fi
 done
 
@@ -400,6 +429,35 @@ else
   fail "no base exits 2 with the usage" "exit $got"
 fi
 cd "$scratch"
+
+# The judge step of file-size.yml runs the script on pull_request and
+# merge_group only. The step's shell runs here with a stand-in script that
+# prints "judged".
+workflow="$(dirname "$script")/../.github/workflows/file-size.yml"
+judge_step="$scratch/judge.sh"
+awk '
+  /- name: judge$/ { found = 1; next }
+  found && /^ *run: \|$/ { match($0, /^ */); indent = RLENGTH; inside = 1; next }
+  inside && /^ *$/ { print ""; next }
+  inside { match($0, /^ */); if (RLENGTH <= indent) exit; print substr($0, indent + 3) }
+' "$workflow" >"$judge_step"
+mkdir -p "$scratch/runner"
+printf '#!/bin/sh\necho judged\n' >"$scratch/runner/file-size"
+judge() {
+  local name="$1" event="$2" want="$3" text="$4" got=0
+  output="$(GITHUB_EVENT_NAME="$event" BASE=0123456789abcdef0123456789abcdef01234567 RUNNER_TEMP="$scratch/runner" bash "$judge_step" 2>&1)" || got=$?
+  if [ "$got" -ne "$want" ]; then
+    fail "$name" "exit $got, expected $want"
+  elif ! grep -qF -- "$text" <<<"$output"; then
+    fail "$name" "output lacks '$text'"
+  else
+    echo "ok   $name"
+  fi
+}
+judge "the workflow judges a pull_request" pull_request 0 judged
+judge "the workflow judges a merge_group" merge_group 0 judged
+judge "the workflow refuses pull_request_target with a base" pull_request_target 1 "is not pull_request or merge_group"
+judge "the workflow refuses push with a base" push 1 "is not pull_request or merge_group"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed"

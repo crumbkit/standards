@@ -21,9 +21,9 @@
 # linguist-vendored. A line is ended by a line feed, and a last line without
 # one counts.
 #
-# Each path prints in double quotes, with a backslash before a quote or a
-# backslash and each control character as an escape such as \n, so a path
-# always prints on one line.
+# Each path prints in double quotes, with a backslash before a quote, a
+# backslash or a #, and each control character as an escape such as \n, so
+# a path always prints on one line and no printed line holds ##[.
 #
 # Exit status: 0 when every file passes, 1 when a file breaks the limit, 2
 # when the base or the merge base cannot be found, or when git cannot read a
@@ -33,7 +33,7 @@ set -euo pipefail
 limit=400
 
 # quoted <text> prints <text> in double quotes, escaping a quote, a
-# backslash and each control character.
+# backslash, a # and each control character.
 quoted() {
   local text="$1" out="" char code i LC_ALL=C
   for ((i = 0; i < ${#text}; i++)); do
@@ -41,6 +41,7 @@ quoted() {
     case "$char" in
       '"') out+='\"' ;;
       \\) out+="\\\\" ;;
+      '#') out+='\#' ;;
       $'\n') out+='\n' ;;
       $'\t') out+='\t' ;;
       $'\r') out+='\r' ;;

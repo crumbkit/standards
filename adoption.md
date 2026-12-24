@@ -327,7 +327,9 @@ in the pull request that writes the index again at a commit that holds it.
 
 Call this repository's file-size.yml from a job that runs on every pull
 request, and in the merge queue when the repository has one, and add the
-job to the checks that branch protection of `main` requires:
+job to the checks that branch protection of `main` requires. With the
+job named `file-size` as below, the check reports as `file-size /
+file-size`:
 
 ```yaml
 file-size:
@@ -345,7 +347,7 @@ predates it. A workflow that runs on `merge_group` needs the
 
 The job compares each source file with itself at the merge base of the
 pull request and its base, so growth on `main` after the branch point
-counts against the pull request that made it. It prints each file that
+is not counted against this pull request. It prints each file that
 breaks the rule with both line counts and the lines to remove. It uploads
 no results, and trew does not judge REPO-12.
 

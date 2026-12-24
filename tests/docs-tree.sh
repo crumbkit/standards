@@ -406,6 +406,30 @@ quote_is_escaped() {
 }
 check "a path with a quote is escaped in the JSON" quote_is_escaped
 
+link_with_hashes_prints_escaped() {
+  good
+  doc docs/z.md 5 'x%23%23[error]y.md'
+  run
+  exits 0 && says 'links to docs/x\\#\\#\[error\]y.md, which does not exist' && ! says '##\['
+}
+check "a link whose target decodes to ##[ prints each # as \\#" link_with_hashes_prints_escaped
+
+path_with_hashes_prints_escaped() {
+  good
+  doc 'docs/p##[error]q.md' 5
+  run
+  exits 0 && says 'docs/p\\#\\#\[error\]q.md is not reached' && ! says '##\['
+}
+check "a doc whose path holds ##[ prints each # as \\#" path_with_hashes_prints_escaped
+
+link_with_carriage_return_prints_escaped() {
+  good
+  doc docs/z.md 5 "$(printf 'a\r::error::b.md')"
+  run
+  exits 0 && says 'links to docs/a\\u000d::error::b.md, which does not exist' && ! says "$(printf '\r')"
+}
+check "a link whose target holds a carriage return prints it as \\u000d" link_with_carriage_return_prints_escaped
+
 not_a_repository_refused() {
   rm -rf "$repo"
   mkdir -p "$repo"

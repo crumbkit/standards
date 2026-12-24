@@ -249,6 +249,42 @@ check "a standard path whose equals sign follows a slash is named as given" \
 
 rm -rf "$eq"
 
+# A # in a profile's name or a cell prints with a backslash before it, and a
+# control character as its \u escape, so no printed line holds ##[. The
+# profiles are written in a temporary folder.
+odd=$(mktemp -d)
+# odd_profile <name> <id cell> <group cell> writes one profile in $odd.
+odd_profile() {
+  rm -rf "$odd/profiles"
+  mkdir -p "$odd/profiles"
+  printf '| ID | Rule | Group |\n| --- | --- | --- |\n| %s | A rule. | %s |\n' "$2" "$3" >"$odd/profiles/$1"
+}
+
+profile_name_with_hashes_prints_escaped() {
+  odd_profile 'p##[error]q.md' BASE-1 ''
+  run "$odd" "$groups"
+  exits 1 && says 'p\\#\\#\[error\]q.md:3: BASE-1 has an empty Group cell' && ! says '##\['
+}
+check "a profile whose name holds ##[ prints each # as \\#" \
+  profile_name_with_hashes_prints_escaped
+
+id_with_hashes_prints_escaped() {
+  odd_profile base.md 'BASE##[error]1' build
+  run "$odd" "$groups"
+  exits 0 && prints 'BASE\#\#[error]1 build'
+}
+check "an ID that holds ##[ prints each # as \\#" id_with_hashes_prints_escaped
+
+id_with_carriage_return_prints_escaped() {
+  odd_profile base.md "$(printf 'BASE\r::error::1')" nope
+  run "$odd" "$groups"
+  exits 1 && says 'BASE\\u000d::error::1 names the group "nope"' && ! says "$(printf '\r')"
+}
+check "an ID that holds a carriage return prints it as \\u000d" \
+  id_with_carriage_return_prints_escaped
+
+rm -rf "$odd"
+
 # The repository's own list. The reader refuses a duplicate id or a missing
 # title, so these tests check only that it reads the list and its size.
 list_parses() {
