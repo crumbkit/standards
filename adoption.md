@@ -14,6 +14,10 @@ REPO-10 and REPO-11, in the group `security`, require a record of every
 secret and a script that replaces it. trew 0.7.0 or newer judges both, as
 section 8 says.
 
+REPO-12, in the group `size`, fails a pull request that adds a source file
+over 400 lines, takes one past 400, or makes one already over 400 longer.
+This repository's file-size.yml judges it, as section 9 says.
+
 This repository has no tags. An adopter pins a commit of it: the commit of
 `main` that the adopter reviewed.
 
@@ -101,6 +105,11 @@ checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.y
 rule = "REPO-11"
 owners = ["secrets.toml", "each script or workflow that a record's `rotate` names"]
 checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.yml, on every pull request; a review checks that each script replaces its secret"]
+
+[[binding]]
+rule = "REPO-12"
+owners = ["every source file"]
+checks = ["crumbkit/standards' file-size.yml in the `file-size` job of .github/workflows/ci.yml, on every pull request and in the merge queue"]
 ```
 
 A repository that adopts REPO-1 alone binds only REPO-1, and lists the
@@ -309,6 +318,61 @@ trew reads no network. It cannot see which secrets are set on GitHub or
 elsewhere, whether a record is true, whether a rotation script works, or
 a secret that a script reads outside these files. Those parts of both
 rules are for review.
+
+## 9. Fail pull requests that grow a source file
+
+Bind REPO-12 as section 2 shows. A repository whose index predates REPO-12
+binds it, or lists it under standards.toml's `[[opt_out]]` with a reason,
+in the pull request that writes the index again at a commit that holds it.
+
+Call this repository's file-size.yml from a job that runs on every pull
+request, and in the merge queue when the repository has one, and add the
+job to the checks that branch protection of `main` requires:
+
+```yaml
+file-size:
+  if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+  permissions:
+    contents: read
+  uses: crumbkit/standards/.github/workflows/file-size.yml@<commit>
+```
+
+`<commit>` is the commit of this repository that the index of step 1
+names, as for docs-tree.yml in section 7. The workflow runs
+`bin/file-size` from that commit, and the job fails when the commit
+predates it. A workflow that runs on `merge_group` needs the
+`merge_group` event in its `on:` list.
+
+The job compares each source file with itself at the merge base of the
+pull request and its base, so growth on `main` after the branch point
+counts against the pull request that made it. It prints each file that
+breaks the rule with both line counts and the lines to remove. It uploads
+no results, and trew does not judge REPO-12.
+
+Run the script on a clone before you push:
+
+```sh
+bash <clone of crumbkit/standards>/bin/file-size origin/main
+```
+
+## When a source file is over the limit
+
+Split the file so each part has at most 400 lines, or trim it. A file
+already over 400 lines may stay at its length or shrink, so a fix that
+must add lines to it removes as many elsewhere in it, or moves part of it
+out first.
+
+git follows a rename only when the new file is similar enough to the old
+one. A move that also changes much of the file shows as a new file, which
+fails when it is over 400 lines. The job compares the whole pull request
+with its merge base, so a move-only commit in the same pull request does
+not help: move the file in a pull request of its own, then change it in
+the next.
+
+The script leaves out test files, fixtures and vendored files by their
+paths, as its header lists. Mark generated code `linguist-generated` in
+`.gitattributes`, and the script leaves it out too. REPO-12 takes no
+other exception.
 
 ## Adopting the docs tree in steps
 

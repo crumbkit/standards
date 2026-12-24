@@ -17,7 +17,9 @@ from DOCS.md by relative links. REPO-10 and REPO-11, in the group
 `security`, require a record of every secret the repository uses or stores
 in `secrets.toml`, with its reason, scope and lifecycle, and a script or
 workflow that replaces each secret that gives access on the schedule its
-record states. [adoption.md](adoption.md) says how a repository adopts it.
+record states. REPO-12 fails a pull request that adds a source file over
+400 lines, takes one past 400, or makes one already over 400 longer.
+[adoption.md](adoption.md) says how a repository adopts it.
 
 Each rule in a language standard belongs to one concern group, such as the
 language version a project pins. Tools that report on rules can then show a
@@ -97,11 +99,24 @@ bin/docs-tree [--gate] [<repository>]
 
 `--gate` makes it exit 1 when a rule fails.
 
+`bin/file-size` judges REPO-12 for the commit checked out, against the
+merge base of HEAD and a base commit, and exits 1 when a source file
+breaks it. Its header lists the source files and the files it leaves out.
+It needs `bash`, `awk` and `git` 2.40 or newer. The reusable workflow
+[.github/workflows/file-size.yml](.github/workflows/file-size.yml) runs
+it from the commit an adopter's index names, with the pull request's base
+or the merge queue's `merge_group.base_sha`:
+
+```sh
+bin/file-size <base-commit>
+```
+
 ## Tests
 
 ```sh
 sh tests/rule-groups.sh
 sh tests/docs-tree.sh
+bash tests/file-size.sh
 sh tests/repo-standards.sh
 sh tests/compliance-results.sh
 shellcheck bin/* scripts/*.sh tests/*.sh

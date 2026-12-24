@@ -228,9 +228,10 @@ REPO-7 size
 REPO-8 size
 REPO-9 design
 REPO-10 security
-REPO-11 security"
+REPO-11 security
+REPO-12 size"
 }
-check "the profile holds REPO-1 to REPO-11 in their groups" \
+check "the profile holds REPO-1 to REPO-12 in their groups" \
   profile_names_repo_1_in_size
 
 limit_holds_agents_md_and_docs_md() {
