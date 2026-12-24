@@ -13,8 +13,9 @@
 # the table's header line.
 # Exits 2 when the arguments, the profiles or the group list cannot be read.
 # Each printed name, ID and message has a backslash before each backslash
-# and #, and before a colon that starts it, and each control character as a
-# \u escape such as \u000d.
+# and #, each control character as a \u escape such as \u000d, and a
+# backslash before a first character that is a colon or is not printable
+# ASCII, such as a no-break space.
 #
 # The group list reader is a small awk reader of a subset of TOML: comments,
 # blank lines, [[group]] headers, and single-line id = "..." and
@@ -77,16 +78,17 @@ function cells(line,    n, i, parts) {
   }
   return n
 }
-# shown(text) returns text with a backslash before each backslash and #, and
-# before a colon that starts it, and each control character as its \u
-# escape, so a name or a cell prints on one line, holds no ##[ and starts no
-# line with a colon.
+# shown(text) returns text with a backslash before each backslash and #,
+# each control character as its \u escape, and a backslash before a first
+# character that is a colon or is not printable ASCII, so a name or a cell
+# prints on one line, holds no ##[ and starts no line with a colon, even after
+# a space awk does not trim, such as a no-break space.
 function shown(text,    out, i, c) {
   out = ""
   for (i = 1; i <= length(text); i++) {
     c = substr(text, i, 1)
-    if (c == "\\" || c == "#" || (i == 1 && c == ":")) out = out "\\" c
-    else if (c in control) out = out control[c]
+    if (c in control) out = out control[c]
+    else if (c == "\\" || c == "#" || (i == 1 && (c == ":" || !index(printable, c)))) out = out "\\" c
     else out = out c
   }
   return out
@@ -103,6 +105,10 @@ function rowfail(msg) {
 BEGIN {
   status = 0; groups = ENVIRON["groups"]
   for (i = 1; i < 32; i++) control[sprintf("%c", i)] = sprintf("\\u%04x", i)
+  # A string, not a regex, because macOS awk in a UTF-8 locale fails to match
+  # a regex against one byte of a multibyte character.
+  printable = ""
+  for (i = 33; i < 127; i++) printable = printable sprintf("%c", i)
 }
 FILENAME == groups {
   if ($0 ~ /^[ \t]*(#.*)?$/) next

@@ -158,9 +158,13 @@ BASE-2 testing"
 check "an id cell in backticks prints the id without them" \
   ticked_id_prints_the_bare_id
 
+# The withdrawn row names a group the list lacks, so the row is left out
+# before its group is checked. BASE-3 sits in a table with no Rule column,
+# so its Check cell starting with Withdrawn. does not leave it out.
 withdrawn_row_is_left_out() {
   run "$fixtures/withdrawn-row" "$groups"
-  exits 0 && prints "BASE-1 build"
+  exits 0 && prints "BASE-1 build
+BASE-3 testing"
 }
 check "a row whose rule cell starts with Withdrawn. prints nothing" \
   withdrawn_row_is_left_out
@@ -298,7 +302,16 @@ id_starting_with_colon_prints_escaped() {
 check "an ID that starts with a colon prints a backslash before it" \
   id_starting_with_colon_prints_escaped
 
-# The twin of the test above: a colon after the first character prints as is.
+# awk trims only spaces and tabs, so a no-break space stays before the colon.
+id_starting_with_no_break_space_prints_escaped() {
+  odd_profile base.md "$(printf '\302\240::error::x')" build
+  run "$odd" "$groups"
+  exits 0 && prints "$(printf '\\\302\240::error::x build')"
+}
+check "an ID that starts with a no-break space prints a backslash before it" \
+  id_starting_with_no_break_space_prints_escaped
+
+# The twin of the colon test: a colon after the first character prints as is.
 id_with_inner_colons_prints_as_is() {
   odd_profile base.md 'BASE::1' build
   run "$odd" "$groups"
