@@ -10,12 +10,16 @@ repository's dependencies current. trew 0.6.0 or newer judges REPO-2,
 REPO-3 and the file part of REPO-4 from `.github/dependabot.yml` and the
 files git tracks. The settings part of REPO-4 and REPO-5 are review rules.
 
+REPO-10 and REPO-11, in the group `security`, require a record of every
+secret and a script that replaces it. trew 0.7.0 or newer judges both, as
+section 8 says.
+
 This repository has no tags. An adopter pins a commit of it: the commit of
 `main` that the adopter reviewed.
 
 ## 1. Commit the index
 
-Run `scripts/write-index` from a clone of crumbkit/trew at tag v0.6.0 or
+Run `scripts/write-index` from a clone of crumbkit/trew at tag v0.7.0 or
 a newer tag, naming the same commit of this repository twice:
 
 ```sh
@@ -26,7 +30,8 @@ scripts/write-index standards=<commit> repo-standards=<commit> \
 Commit `standards/repo-standards.toml` in the adopting repository. It
 holds the rules and their groups, REPO-1's limit of 200 words, and the
 Dependabot checks with the list of ecosystems from
-[profiles/dependabot.toml](profiles/dependabot.toml). To take a later
+[profiles/dependabot.toml](profiles/dependabot.toml), and the secrets
+checks from [profiles/secrets.toml](profiles/secrets.toml). To take a later
 commit of this repository, run the script again with that commit.
 
 The repository's other indexes, such as that of rust-standards, name the
@@ -86,6 +91,16 @@ checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/w
 rule = "REPO-9"
 owners = ["DOCS.md", "docs/"]
 checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`"]
+
+[[binding]]
+rule = "REPO-10"
+owners = ["secrets.toml", ".github/workflows/", ".github/dependabot.yml"]
+checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.yml, on every pull request; a review checks that each record is true"]
+
+[[binding]]
+rule = "REPO-11"
+owners = ["secrets.toml", "each script or workflow that a record's `rotate` names"]
+checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.yml, on every pull request; a review checks that each script replaces its secret"]
 ```
 
 A repository that adopts REPO-1 alone binds only REPO-1, and lists the
@@ -119,10 +134,10 @@ standards:
     gate: true
 ```
 
-`<commit>` is the commit of trew's tag v0.6.0 or of a newer tag. The
-script in step 1 writes every index as `trew/index/v4`, and trew 0.5.0
+`<commit>` is the commit of trew's tag v0.7.0 or of a newer tag. The
+script in step 1 writes every index as `trew/index/v5`, and trew 0.6.2
 and older refuse that version. A repository that already calls
-compliance.yml at an older commit therefore moves it to trew 0.6.0 or
+compliance.yml at an older commit therefore moves it to trew 0.7.0 or
 newer in the same pull request that commits the rewritten indexes.
 
 ## 5. Write .github/dependabot.yml
@@ -221,6 +236,79 @@ Run the script on a clone before you push:
 ```sh
 sh <clone of crumbkit/standards>/bin/docs-tree --gate
 ```
+
+## 8. Record the secrets
+
+trew 0.7.0 or newer judges REPO-10 and REPO-11. Write the index again with
+trew's `scripts/write-index` at tag v0.7.0 or a newer tag, as step 1
+says, and move the commit that the repository calls compliance.yml at to
+the same tag in that pull request, as step 4 says. Bind both rules as
+section 2 shows.
+
+The rewritten index also brings in the docs-tree rules REPO-6 to REPO-9.
+A repository that already meets them binds them as section 7 says. Any
+other lists each one it does not meet under standards.toml's
+`[[opt_out]]`, with a reason that names the work that adopts it.
+
+A repository that uses no secret needs no `secrets.toml`, and both rules
+pass without it. Any other commits `secrets.toml` at its root, in the
+format `trew/secrets/v1`, whose JSON Schema trew publishes as
+`schemas/trew-secrets-v1.schema.json`. The file never holds a value:
+
+```toml
+schema = "trew/secrets/v1"
+
+[[secret]]
+name = "EXAMPLE_TOKEN"
+reason = "The release job publishes with it. Without it no release is published."
+
+[secret.scope]
+access = "Publish packages of acme/widgets."
+stores = ["github/acme/widgets/actions"]  # github/<owner>[/<repo>]/<actions|dependabot|env/NAME>
+visible_to = ["widgets"]
+read_by = [".github/workflows/release.yml"]
+
+[secret.lifecycle]
+owner = "organisation owner"              # a role
+source = "The package registry's token page"
+expires = "2027-06-30"                    # or "never"
+rotate_days = 180
+rotate = "scripts/rotate-example-token"   # also creates it
+person_step = "Create the token: the registry has no API for it."
+revoke = "Delete the token on the registry's token page."
+remove_when = "No job publishes packages."
+```
+
+- `owner` names a role, never a person.
+- Without `person_step`, rotation needs no person. With it, the script
+  does every other step and waits for the person.
+- `access = "none"` marks a confidential value that gives no access, such
+  as a pattern that a job keeps private. It needs no `rotate_days` or
+  `rotate`.
+- When repositories share a secret, one of them holds the full record.
+  Each other one gives only `name`, `read_by` and `record`, the
+  repository that holds it, such as `record = "acme/tools"`.
+- A public repository's record names no private system.
+
+REPO-10 exempts `GITHUB_TOKEN`, which GitHub issues for one job and which
+expires by itself, and a secret that the users of the repository's
+software supply. A secret that nothing uses any more keeps its record
+until it is removed, and a new secret gets its record before it is
+created.
+
+`trew report --gate` fails a pull request when a name that a workflow or
+`.github/dependabot.yml` uses has no record, when a record's `read_by`
+leaves out a file that uses it, when a record lacks a key, or when
+`rotate` names a file that git does not track. It also fails
+`secrets: inherit`, `toJSON(secrets)` and a computed name, because they
+hide which names a file reads, so pass each secret by name. A reusable
+workflow's secrets count in the workflow that calls it. trew names each
+missing key.
+
+trew reads no network. It cannot see which secrets are set on GitHub or
+elsewhere, whether a record is true, whether a rotation script works, or
+a secret that a script reads outside these files. Those parts of both
+rules are for review.
 
 ## Adopting the docs tree in steps
 
