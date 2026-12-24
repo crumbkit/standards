@@ -2,7 +2,8 @@
 # Usage: rule-groups <standard-dir> [<groups.toml>]
 #
 # Prints "<id> <group>" for each row of every table in
-# <standard-dir>/profiles/*.md whose header has an ID column. The group list
+# <standard-dir>/profiles/*.md whose header has an ID column, except a row
+# whose Rule cell starts with "Withdrawn.", which it leaves out. The group list
 # defaults to the groups.toml beside this script's bin/ folder.
 #
 # A row's ID and Group cells may sit in backticks, which the script strips.
@@ -12,7 +13,9 @@
 # the table's header line.
 # Exits 2 when the arguments, the profiles or the group list cannot be read.
 # Each printed name, ID and message has a backslash before each backslash
-# and #, and each control character as a \u escape such as \u000d.
+# and #, each control character as a \u escape such as \u000d, and a
+# backslash before a first character that is a colon or is not printable
+# ASCII, such as a no-break space.
 #
 # The group list reader is a small awk reader of a subset of TOML: comments,
 # blank lines, [[group]] headers, and single-line id = "..." and
@@ -75,15 +78,17 @@ function cells(line,    n, i, parts) {
   }
   return n
 }
-# shown(text) returns text with a backslash before each backslash and #, and
-# each control character as its \u escape, so a name or a cell prints on one
-# line and holds no ##[.
+# shown(text) returns text with a backslash before each backslash and #,
+# each control character as its \u escape, and a backslash before a first
+# character that is a colon or is not printable ASCII, so a name or a cell
+# prints on one line, holds no ##[ and starts no line with a colon, even after
+# a space awk does not trim, such as a no-break space.
 function shown(text,    out, i, c) {
   out = ""
   for (i = 1; i <= length(text); i++) {
     c = substr(text, i, 1)
-    if (c == "\\" || c == "#") out = out "\\" c
-    else if (c in control) out = out control[c]
+    if (c in control) out = out control[c]
+    else if (c == "\\" || c == "#" || (i == 1 && (c == ":" || !index(printable, c)))) out = out "\\" c
     else out = out c
   }
   return out
@@ -100,6 +105,10 @@ function rowfail(msg) {
 BEGIN {
   status = 0; groups = ENVIRON["groups"]
   for (i = 1; i < 32; i++) control[sprintf("%c", i)] = sprintf("\\u%04x", i)
+  # A string, not a regex, because macOS awk in a UTF-8 locale fails to match
+  # a regex against one byte of a multibyte character.
+  printable = ""
+  for (i = 33; i < 127; i++) printable = printable sprintf("%c", i)
 }
 FILENAME == groups {
   if ($0 ~ /^[ \t]*(#.*)?$/) next
@@ -125,11 +134,12 @@ FNR == 1 && !list_checked {
 FNR == 1 { in_table = 0 }
 /^[ \t]*\|/ {
   if (!in_table) {
-    in_table = 1; header = 1; id_col = 0; group_col = 0
+    in_table = 1; header = 1; id_col = 0; group_col = 0; rule_col = 0
     n = cells($0)
     for (i = 1; i <= n; i++) {
       if (cell[i] == "ID") id_col = i
       if (cell[i] == "Group") group_col = i
+      if (cell[i] == "Rule") rule_col = i
     }
     if (id_col && !group_col) rowfail("this table header has an ID column but no Group column")
     next
@@ -137,6 +147,7 @@ FNR == 1 { in_table = 0 }
   if (header) { header = 0; next }
   if (!id_col || !group_col) next
   n = cells($0)
+  if (rule_col && cell[rule_col] ~ /^Withdrawn\./) next
   id = cell[id_col]
   if (id ~ /^`.*`$/) id = trim(substr(id, 2, length(id) - 2))
   if (id == "") { rowfail("a row has an empty ID cell"); next }
