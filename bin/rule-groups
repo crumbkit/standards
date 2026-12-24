@@ -2,7 +2,8 @@
 # Usage: rule-groups <standard-dir> [<groups.toml>]
 #
 # Prints "<id> <group>" for each row of every table in
-# <standard-dir>/profiles/*.md whose header has an ID column. The group list
+# <standard-dir>/profiles/*.md whose header has an ID column, except a row
+# whose Rule cell starts with "Withdrawn.", which it leaves out. The group list
 # defaults to the groups.toml beside this script's bin/ folder.
 #
 # A row's ID and Group cells may sit in backticks, which the script strips.
@@ -127,11 +128,12 @@ FNR == 1 && !list_checked {
 FNR == 1 { in_table = 0 }
 /^[ \t]*\|/ {
   if (!in_table) {
-    in_table = 1; header = 1; id_col = 0; group_col = 0
+    in_table = 1; header = 1; id_col = 0; group_col = 0; rule_col = 0
     n = cells($0)
     for (i = 1; i <= n; i++) {
       if (cell[i] == "ID") id_col = i
       if (cell[i] == "Group") group_col = i
+      if (cell[i] == "Rule") rule_col = i
     }
     if (id_col && !group_col) rowfail("this table header has an ID column but no Group column")
     next
@@ -139,6 +141,7 @@ FNR == 1 { in_table = 0 }
   if (header) { header = 0; next }
   if (!id_col || !group_col) next
   n = cells($0)
+  if (rule_col && cell[rule_col] ~ /^Withdrawn\./) next
   id = cell[id_col]
   if (id ~ /^`.*`$/) id = trim(substr(id, 2, length(id) - 2))
   if (id == "") { rowfail("a row has an empty ID cell"); next }

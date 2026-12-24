@@ -158,6 +158,13 @@ BASE-2 testing"
 check "an id cell in backticks prints the id without them" \
   ticked_id_prints_the_bare_id
 
+withdrawn_row_is_left_out() {
+  run "$fixtures/withdrawn-row" "$groups"
+  exits 0 && prints "BASE-1 build"
+}
+check "a row whose rule cell starts with Withdrawn. prints nothing" \
+  withdrawn_row_is_left_out
+
 # awk reads an operand such as k=v/groups.toml as a variable assignment, so
 # these tests run from a folder whose relative paths hold an equals sign.
 eq=$(mktemp -d)
