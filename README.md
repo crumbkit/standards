@@ -114,6 +114,26 @@ or the merge queue's `merge_group.base_sha`:
 bin/file-size <base-commit>
 ```
 
+## Auditing secrets
+
+`bin/secret-audit` compares the secrets that GitHub lists as set in an
+organisation with their records in each repository's `secrets.toml` and in
+any record file given. It reports a set secret that no record lists, a
+recorded secret that is not set, a secret visible to more repositories than
+its record says, a repository copy that hides the organisation's, a secret
+last set longer ago than its record allows, a record that expires within 21
+days, and a pointer record whose target holds no full record. It prints
+names, places and dates, never a value. Its header lists what it reads and
+its exit codes.
+
+```sh
+bin/secret-audit <organisation> [<record file>...]
+```
+
+It sends only GET requests through `gh api`, whose sign-in must be able to
+list the organisation's secrets (the `admin:org` scope), so it runs on the
+owner's Mac and not in CI, where it would need that credential stored.
+
 ## Tests
 
 ```sh
@@ -122,6 +142,7 @@ sh tests/docs-tree.sh
 bash tests/file-size.sh
 sh tests/repo-standards.sh
 sh tests/compliance-results.sh
+sh tests/secret-audit.sh
 shellcheck bin/* scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 ```

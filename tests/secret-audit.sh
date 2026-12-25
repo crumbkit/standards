@@ -93,7 +93,7 @@ setup() {
   put orgs/acme/actions/secrets.json '{"total_count":1,"secrets":[
  {"name":"DEPLOY_TOKEN","created_at":"1999-09-09T00:00:00Z",
   "updated_at":"2026-06-01T10:00:00Z","visibility":"selected",
-  "value":"'$canary'"}]}'
+  "value":"'"$canary"'"}]}'
   put orgs/acme/actions/secrets/DEPLOY_TOKEN/repositories.json \
     '{"total_count":1,"repositories":[{"name":"widgets","full_name":"acme/widgets"}]}'
   put orgs/acme/dependabot/secrets.json "$none"
@@ -106,7 +106,7 @@ setup() {
     '{"total_count":1,"environments":[{"name":"prod one","id":7}]}'
   put "repos/acme/tools/environments/prod%20one/secrets.json" '{"total_count":1,"secrets":[
  {"name":"ENV_KEY","created_at":"1999-09-09T00:00:00Z",
-  "updated_at":"2026-10-01T08:00:00Z","value":"'$canary'"}]}'
+  "updated_at":"2026-10-01T08:00:00Z","value":"'"$canary"'"}]}'
   put repos/acme/widgets/contents/secrets.toml '# Secrets of widgets.
 schema = "trew/secrets/v1"
 
@@ -354,6 +354,7 @@ check "a repository whose secrets.toml is not found has no records and is no fai
   missing_record_file_is_no_file
 
 unreadable_record_file_exits_2() {
+  mkdir -p "$api/repos/acme/docs/contents"
   echo 500 >"$api/repos/acme/docs/contents/secrets.toml.status"
   run
   exits 2 && says "could not read repos/acme/docs/contents/secrets.toml: HTTP 500"
@@ -478,7 +479,7 @@ check "a control character from GitHub prints as an escape" \
 no_value_reaches_any_output() {
   echo 403 >"$api/repos/acme/docs/dependabot/secrets.status"
   put repos/acme/widgets/actions/secrets.json '{"total_count":1,"secrets":[
- {"name":"STRAY_KEY","created_at":"1999-09-09T00:00:00Z","updated_at":"2026-11-02T00:00:00Z","value":"'$canary'"}]}'
+ {"name":"STRAY_KEY","created_at":"1999-09-09T00:00:00Z","updated_at":"2026-11-02T00:00:00Z","value":"'"$canary"'"}]}'
   run
   exits 2 && [ -s "$out" ] && [ -d "$snap" ] &&
     ! grep -q "$canary" "$out" && ! grep -q "$canary" "$err" &&
@@ -490,7 +491,7 @@ check "a value GitHub or gh gives never reaches stdout, stderr or a file the scr
 
 output_holds_only_names_places_and_dates() {
   put repos/acme/widgets/actions/secrets.json '{"total_count":1,"secrets":[
- {"name":"STRAY_KEY","created_at":"1999-09-09T00:00:00Z","updated_at":"2026-11-02T00:00:00Z","value":"'$canary'"}]}'
+ {"name":"STRAY_KEY","created_at":"1999-09-09T00:00:00Z","updated_at":"2026-11-02T00:00:00Z","value":"'"$canary"'"}]}'
   put orgs/acme/actions/secrets/DEPLOY_TOKEN/repositories.json \
     '{"repositories":[{"name":"widgets","full_name":"acme/widgets","html_url":"https://example.invalid/acme/widgets"}]}'
   today=2027-01-20
