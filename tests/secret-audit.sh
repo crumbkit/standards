@@ -28,19 +28,24 @@ status=0
 canary=CANARY-VALUE-7f3a9e
 
 # The stand-in gh. It refuses every flag that makes `gh api` send anything
-# but GET, logging WRITE, and copies the script's temporary folder to $snap
-# on each call, so a test can read every file the script wrote.
+# but GET, logging WRITE. It copies the script's temporary folder into its
+# own folder under $snap before and after each call, so a test can read every file the script wrote,
+# including any file that holds gh's own output. `gh api -i /` prints the
+# headers in $api/root.headers, as gh prints a response's headers.
 cat >"$work/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$STUB_LOG"
-mkdir -p "$STUB_SNAP" && cp -R "$TMPDIR/." "$STUB_SNAP/" 2>/dev/null
+snapshot() { mkdir -p "$STUB_SNAP/$$.$1" && cp -R "$TMPDIR/." "$STUB_SNAP/$$.$1/" 2>/dev/null; }
+snapshot before
+trap 'snapshot after' EXIT
 [ "${1:-}" = api ] || { echo "stub: not an api call" >&2; exit 97; }
 shift
-paginate=0 raw=0 jq=. path=
+paginate=0 raw=0 include=0 jq=. path=
 while [ $# -gt 0 ]; do
   case $1 in
     --paginate) paginate=1 ;;
     --jq) jq=$2; shift ;;
+    -i | --include) include=1 ;;
     -H) [ "$2" = "Accept: application/vnd.github.raw+json" ] && raw=1; shift ;;
     -X | --method | -f | -F | --field | --raw-field | --input)
       echo WRITE >>"$STUB_LOG"; exit 98 ;;
@@ -50,9 +55,16 @@ while [ $# -gt 0 ]; do
   shift
 done
 file=$STUB_API/${path%%\?*}
+[ "$path" = / ] && file=$STUB_API/root
 if [ -f "$file.status" ]; then
   echo "gh: Refused $STUB_CANARY (HTTP $(cat "$file.status"))" >&2
   exit 1
+fi
+if [ "$include" = 1 ]; then
+  [ -f "$file.headers" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+  cat "$file.headers"
+  printf '\n{"current_user_url":"https://example.invalid/user"}\n'
+  exit 0
 fi
 if [ "$raw" = 1 ]; then
   [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
@@ -85,6 +97,9 @@ setup() {
   mkdir -p "$api" "$work/tmp"
   : >"$log"
   today=2026-12-25
+  put root.headers 'HTTP/2.0 200 OK
+Content-Type: application/json; charset=utf-8
+X-Oauth-Scopes: admin:org, gist, repo'
   put orgs/acme/repos.json '[
  {"name":"widgets","archived":false,"visibility":"public"},
  {"name":"tools","archived":false,"visibility":"private"},
@@ -449,7 +464,7 @@ check "every gh call is a GET: no writing flag reaches gh" only_get_is_sent
 
 every_list_is_paginated() {
   run
-  [ -s "$log" ] && ! grep -v -e '--paginate' -e 'contents/secrets.toml' "$log" | grep -q .
+  [ -s "$log" ] && ! grep -v -e '--paginate' -e 'contents/secrets.toml' -e '^api -i /$' "$log" | grep -q .
 }
 check "every list call passes --paginate" every_list_is_paginated
 
@@ -497,9 +512,269 @@ output_holds_only_names_places_and_dates() {
   today=2027-01-20
   run
   exits 1 && ! grep -q -e 1999-09-09 -e https -e '"' -e "$canary" "$out" &&
-    ! grep -Ev '^(unrecorded|not set|wider|hides|rotation due|expires|expired|pointer): ' "$out" | grep -q .
+    ! grep -Ev '^(unrecorded|not set|wider|hides|rotation due|expires|expired|pointer|misplaced|twice): ' "$out" | grep -q .
 }
 check "a full run's findings hold no field but names, places and dates" \
   output_holds_only_names_places_and_dates
+
+# A record for STRAY_KEY, which gives no access, with the store given as $1.
+stray_record() {
+  printf '%s\n' 'schema = "trew/secrets/v1"' '' '[[secret]]' 'name = "STRAY_KEY"' \
+    'reason = "A job reads it."' '' '[secret.scope]' 'access = "none"' \
+    "stores = [\"$1\"]" 'visible_to = ["widgets", "tools", "docs"]' 'read_by = []' '' \
+    '[secret.lifecycle]' 'owner = "organisation owner"' 'source = "Made up"' \
+    'expires = "never"' 'revoke = "Delete it."' 'remove_when = "Nothing reads it."'
+}
+stray_secret='{"total_count":1,"secrets":[{"name":"STRAY_KEY","updated_at":"2026-11-02T00:00:00Z"}]}'
+
+missing_organisation_visibility_exits_2() {
+  edit orgs/acme/actions/secrets.json 's/"visibility":"selected",//'
+  run
+  exits 2 && says "github/acme/actions DEPLOY_TOKEN has no visibility all, private or selected"
+}
+check "an organisation secret with no visibility in GitHub's answer exits 2 naming its place" \
+  missing_organisation_visibility_exits_2
+
+unknown_organisation_visibility_exits_2() {
+  edit orgs/acme/actions/secrets.json 's/"selected"/"Selected"/'
+  run
+  exits 2 && says "github/acme/actions DEPLOY_TOKEN has no visibility" &&
+    edit orgs/acme/actions/secrets.json 's/"Selected"/"ALL"/' && run && exits 2
+}
+check "an organisation secret whose visibility is not all, private or selected exits 2" \
+  unknown_organisation_visibility_exits_2
+
+missing_repository_visibility_exits_2() {
+  edit orgs/acme/repos.json 's/"name":"tools","archived":false,"visibility":"private"/"name":"tools","archived":false/'
+  run
+  exits 2 && says "tools has no visibility public, private or internal"
+}
+check "a repository with no visibility in the repository list exits 2" \
+  missing_repository_visibility_exits_2
+
+missing_last_set_date_exits_2() {
+  edit "repos/acme/tools/environments/prod%20one/secrets.json" 's/"updated_at":"2026-10-01T08:00:00Z",//'
+  run
+  exits 2 && says "github/acme/tools/env/prod one ENV_KEY has no last-set date"
+}
+check "a set secret with no updated_at exits 2 naming its place" missing_last_set_date_exits_2
+
+short_list_exits_2() {
+  edit orgs/acme/actions/secrets.json 's/"total_count":1/"total_count":2/'
+  run
+  exits 2 && says "could not read orgs/acme/actions/secrets: read 1 of total_count 2"
+}
+check "a list that holds fewer names than its total_count exits 2" short_list_exits_2
+
+absent_empty_list_is_empty() {
+  put repos/acme/docs/environments.json '{"total_count":0}'
+  run
+  exits 0
+}
+check "a list answer with total_count 0 and no list is an empty list" absent_empty_list_is_empty
+
+absent_list_with_a_count_exits_2() {
+  put repos/acme/docs/actions/secrets.json '{"total_count":1}'
+  run
+  exits 2 && says "could not read repos/acme/docs/actions/secrets: the answer holds no secrets list"
+}
+check "a list answer with a count but no list exits 2" absent_list_with_a_count_exits_2
+
+record_of_another_repository_place_is_a_finding() {
+  put repos/acme/widgets/actions/secrets.json "$stray_secret"
+  put repos/acme/docs/contents/secrets.toml "$(stray_record github/acme/widgets/actions)"
+  run
+  exits 1 &&
+    prints "^misplaced: acme/docs records STRAY_KEY in github/acme/widgets/actions, a place of another repository" &&
+    prints "^unrecorded: github/acme/widgets/actions STRAY_KEY"
+}
+check "a record of another repository's place is a finding and records nothing" \
+  record_of_another_repository_place_is_a_finding
+
+record_of_own_repository_place_is_a_record() {
+  put repos/acme/widgets/actions/secrets.json "$stray_secret"
+  put repos/acme/widgets/contents/secrets.toml "$(cat "$api/repos/acme/widgets/contents/secrets.toml")
+
+$(stray_record github/acme/widgets/actions | sed 1d)"
+  run
+  exits 0
+}
+check "a record of its own repository's place is a record" record_of_own_repository_place_is_a_record
+
+record_of_an_organisation_secret_the_repository_cannot_see_is_a_finding() {
+  put repos/acme/docs/contents/secrets.toml "$(cat "$api/repos/acme/widgets/contents/secrets.toml")"
+  run
+  exits 1 &&
+    prints "^misplaced: acme/docs records DEPLOY_TOKEN in github/acme/actions, which docs cannot see" &&
+    ! prints "^twice:"
+}
+check "a record of an organisation secret in a repository that cannot see it is a finding and records nothing" \
+  record_of_an_organisation_secret_the_repository_cannot_see_is_a_finding
+
+two_full_records_of_one_place_are_a_finding() {
+  cp "$api/repos/acme/widgets/contents/secrets.toml" "$work/again.toml"
+  run acme "$work/again.toml"
+  exits 1 && prints "^twice: github/acme/actions DEPLOY_TOKEN has full records in " &&
+    prints "^twice: .*acme/widgets" && prints "^twice: .*again.toml"
+}
+check "two full records of one secret's place are a finding" two_full_records_of_one_place_are_a_finding
+
+impossible_dates_exit_2() {
+  edit repos/acme/tools/contents/secrets.toml 's/2027-02-01/2026-19-39/'
+  run
+  exits 2 && says "acme/tools:8" &&
+    edit repos/acme/tools/contents/secrets.toml 's/2026-19-39/2027-02-29/' && run && exits 2
+}
+check "an expires date that is no calendar date exits 2" impossible_dates_exit_2
+
+leap_day_is_a_date() {
+  edit repos/acme/tools/contents/secrets.toml 's/2027-02-01/2028-02-29/'
+  run
+  exits 0
+}
+check "a leap day in a leap year is a date" leap_day_is_a_date
+
+impossible_today_makes_no_call() {
+  today=2026-02-30
+  run
+  exits 2 && says "SECRET_AUDIT_TODAY" && [ ! -s "$log" ]
+}
+check "a SECRET_AUDIT_TODAY that is no calendar date exits 2 before any call" \
+  impossible_today_makes_no_call
+
+access_without_rotate_days_exits_2() {
+  edit repos/acme/tools/contents/secrets.toml '/^rotate_days = 90$/d'
+  run
+  exits 2 && says "acme/tools:8: the record of ENV_KEY lacks rotate_days"
+}
+check "a full record that gives access and sets no rotate_days exits 2" \
+  access_without_rotate_days_exits_2
+
+empty_record_file_argument_exits_2() {
+  : >"$work/empty.toml"
+  run acme "$work/empty.toml"
+  exits 2 && says "empty.toml: has no line schema"
+}
+check "an empty record file given as an argument exits 2" empty_record_file_argument_exits_2
+
+empty_repository_record_file_exits_2() {
+  : >"$api/repos/acme/widgets/contents/secrets.toml"
+  run
+  exits 2 && says "acme/widgets: has no line schema" && ! prints "^unrecorded:"
+}
+check "an empty secrets.toml in a repository exits 2 and its secrets print as no finding" \
+  empty_repository_record_file_exits_2
+
+dot_environment_makes_no_call() {
+  put repos/acme/tools/environments.json \
+    '{"total_count":3,"environments":[{"name":"prod one"},{"name":".."},{"name":"."}]}'
+  run
+  exits 2 && says "an environment named . or .. cannot go in a URL" &&
+    ! logged "environments/\.\./" && ! logged "environments/\./"
+}
+check "an environment named . or .. makes no call and exits 2" dot_environment_makes_no_call
+
+unreadable_records_hold_back_unrecorded() {
+  put repos/acme/widgets/actions/secrets.json "$stray_secret"
+  mkdir -p "$api/repos/acme/widgets/contents"
+  echo 500 >"$api/repos/acme/widgets/contents/secrets.toml.status"
+  run
+  exits 2 && ! prints "^unrecorded:"
+}
+check "when a repository's secrets.toml cannot be read, its secrets print as no finding" \
+  unreadable_records_hold_back_unrecorded
+
+environment_copy_hides_the_organisation_secret() {
+  put repos/acme/widgets/environments.json '{"total_count":1,"environments":[{"name":"stage"}]}'
+  put repos/acme/widgets/environments/stage/secrets.json '{"total_count":1,"secrets":[
+ {"name":"DEPLOY_TOKEN","updated_at":"2026-11-02T00:00:00Z"}]}'
+  run
+  exits 1 && prints "^hides: github/acme/widgets/env/stage DEPLOY_TOKEN hides github/acme/actions DEPLOY_TOKEN"
+}
+check "an environment copy of an organisation secret the repository can see is a finding" \
+  environment_copy_hides_the_organisation_secret
+
+dependabot_copy_hides_the_organisation_secret() {
+  put orgs/acme/dependabot/secrets.json '{"total_count":1,"secrets":[
+ {"name":"STRAY_KEY","updated_at":"2026-11-02T00:00:00Z","visibility":"all"}]}'
+  put repos/acme/widgets/contents/secrets.toml "$(cat "$api/repos/acme/widgets/contents/secrets.toml")
+
+$(stray_record github/acme/dependabot | sed 1d)"
+  run
+  exits 0 &&
+    put repos/acme/widgets/dependabot/secrets.json "$stray_secret" && run && exits 1 &&
+    prints "^hides: github/acme/widgets/dependabot STRAY_KEY hides github/acme/dependabot STRAY_KEY"
+}
+check "a Dependabot copy of an organisation Dependabot secret is a finding" \
+  dependabot_copy_hides_the_organisation_secret
+
+private_visibility_counts_internal_repositories() {
+  edit orgs/acme/actions/secrets.json 's/"selected"/"private"/'
+  edit orgs/acme/repos.json 's/"name":"docs","archived":false,"visibility":"public"/"name":"docs","archived":false,"visibility":"internal"/'
+  run
+  exits 1 && prints "is visible to tools, docs,"
+}
+check "visibility private counts the internal repositories" \
+  private_visibility_counts_internal_repositories
+
+pointer_to_archived_repository_exits_2() {
+  edit repos/acme/tools/contents/secrets.toml 's#"acme/widgets"#"acme/old"#'
+  run
+  exits 2 && says "points to acme/old, which is not an unarchived repository of acme"
+}
+check "a pointer to an archived repository exits 2" pointer_to_archived_repository_exits_2
+
+name_recorded_twice_in_one_file_exits_2() {
+  edit repos/acme/tools/contents/secrets.toml 's/^name = "ENV_KEY"$/name = "deploy_token"/'
+  run
+  exits 2 && says "acme/tools:8: the name deploy_token is recorded twice"
+}
+check "a name recorded twice in one file, compared without case, exits 2" \
+  name_recorded_twice_in_one_file_exits_2
+
+pointer_with_extra_keys_exits_2() {
+  edit repos/acme/tools/contents/secrets.toml 's#^record = "acme/widgets"$#record = "acme/widgets"\
+reason = "x"#'
+  run
+  exits 2 && says "acme/tools:3: the pointer record of DEPLOY_TOKEN holds more than"
+}
+check "a pointer record that holds more than name, read_by and record exits 2" \
+  pointer_with_extra_keys_exits_2
+
+unreadable_list_holds_back_not_set() {
+  echo 403 >"$api/orgs/acme/actions/secrets.status"
+  run
+  exits 2 && ! prints "^not set:"
+}
+check "a record's place whose list could not be read prints no not set finding" \
+  unreadable_list_holds_back_not_set
+
+rotation_at_its_limit_is_no_finding() {
+  today=2026-12-30
+  run
+  exits 0 && today=2026-12-31 && run && exits 1 &&
+    prints "^rotation due: github/acme/tools/env/prod one ENV_KEY, last set 2026-10-01, 91 days ago"
+}
+check "a secret last set exactly rotate_days ago is no finding, and one day later is" \
+  rotation_at_its_limit_is_no_finding
+
+sign_in_without_repo_scope_exits_2() {
+  put root.headers 'HTTP/2.0 200 OK
+X-Oauth-Scopes: admin:org, gist, read:repo_hook'
+  run
+  exits 2 && says "the gh sign-in lacks the repo scope" && [ "$(wc -l <"$log")" -eq 1 ]
+}
+check "a gh sign-in whose scopes lack repo exits 2 after one call" \
+  sign_in_without_repo_scope_exits_2
+
+sign_in_that_shows_no_scopes_is_audited() {
+  put root.headers 'HTTP/2.0 200 OK
+Content-Type: application/json'
+  run
+  exits 0 && logged "orgs/acme/repos"
+}
+check "a gh sign-in that shows no scopes, such as a fine-grained token, is still audited" \
+  sign_in_that_shows_no_scopes_is_audited
+
 
 exit "$failed"
