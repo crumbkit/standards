@@ -1,4 +1,4 @@
-# Runs the tests of bin/rule-groups, bin/docs-tree, bin/file-size, bin/secret-audit and the standard repo-standards,
+# Runs the tests of bin/rule-groups, bin/docs-tree, bin/file-size, bin/secret-audit (with lib/secret-audit.awk) and the standard repo-standards,
 # shellchecks the scripts, and checks the Dependabot template. `compliance`
 # uploads trew's report of standards.toml from every run on main that is not
 # a pull request.

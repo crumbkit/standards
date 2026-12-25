@@ -256,6 +256,7 @@ check "visibility all counts every unarchived repository and reads no repository
 
 visibility_private_counts_private_repositories() {
   edit orgs/acme/actions/secrets.json 's/"selected"/"private"/'
+  edit orgs/acme/repos.json 's/"name":"widgets","archived":false,"visibility":"public"/"name":"widgets","archived":false,"visibility":"private"/'
   run
   exits 1 && prints "is visible to tools," && ! prints "docs"
 }
@@ -710,6 +711,7 @@ check "a Dependabot copy of an organisation Dependabot secret is a finding" \
 
 private_visibility_counts_internal_repositories() {
   edit orgs/acme/actions/secrets.json 's/"selected"/"private"/'
+  edit orgs/acme/repos.json 's/"name":"widgets","archived":false,"visibility":"public"/"name":"widgets","archived":false,"visibility":"private"/'
   edit orgs/acme/repos.json 's/"name":"docs","archived":false,"visibility":"public"/"name":"docs","archived":false,"visibility":"internal"/'
   run
   exits 1 && prints "is visible to tools, docs,"
