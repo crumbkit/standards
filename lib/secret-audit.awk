@@ -9,7 +9,8 @@
 # answers: repo <name> <visibility>; set <place> <name> <last set> <visibility>
 # <call>; sel <organisation place> <name> <repository>; unread <call> <why>
 # [<place>]; records <n> <repo|file> <label>, for the record file rec.<n>;
-# and norecords <repository>, whose secrets.toml could not be read. A place
+# norecords <repository>, whose secrets.toml could not be read; and
+# selunread <organisation place> <name>, whose selected list could not be read. A place
 # in unread ending in / stands for every place under it.
 #
 # The record reader is a small reader of a subset of TOML: comments, blank
@@ -136,6 +137,16 @@ function gone(s,    p) {
   for (p in unreadplace) if (p ~ /\/$/ && index(s, p) == 1) return 1
   return 0
 }
+# unsure(set key, repository) is 1 when whether the repository can see that
+# organisation secret could not be read.
+function unsure(k, repo,    kk, p, v) {
+  split(k, kk, SUBSEP)
+  if (split(kk[1], p, "/") != 3) return 0
+  v = svis[k]
+  if (v != "all" && v != "private" && v != "selected") return 1
+  if (v == "selected") return k in selunread
+  return v == "private" && repo in vismissing
+}
 # heldback(set key) is 1 when a repository whose records could not be read
 # could hold the record of that secret.
 function heldback(k,    kk, p, r) {
@@ -164,8 +175,10 @@ FILENAME == factsfile {
   split($0, f, "\t")
   if (f[1] == "repo") {
     reporder[++nrepo] = f[2]; repos[low(f[2])] = 1; repovis[low(f[2])] = f[3]
-    if (f[3] != "public" && f[3] != "private" && f[3] != "internal")
+    if (f[3] != "public" && f[3] != "private" && f[3] != "internal") {
+      vismissing[low(f[2])] = 1
       unread("could not read " repocall ": " f[2] " has no visibility public, private or internal")
+    }
   }
   else if (f[1] == "set") {
     k = low(f[2]) SUBSEP low(f[3])
@@ -180,6 +193,7 @@ FILENAME == factsfile {
   else if (f[1] == "unread") { unread("could not read " f[2] ": " f[3]); if (f[4] != "") unreadplace[low(f[4])] = 1 }
   else if (f[1] == "records") { rkind[f[2]] = f[3]; rlabel[f[2]] = f[4] }
   else if (f[1] == "norecords") norec[low(f[2])] = 1
+  else if (f[1] == "selunread") selunread[low(f[2]), low(f[3])] = 1
   next
 }
 FNR == 1 {
@@ -227,10 +241,15 @@ END {
     m = split(rf[r, "scope.stores"], st, SUBSEP)
     for (j = 1; j <= m; j++) {
       s = low(st[j]); k = s SUBSEP low(nm)
-      if (index(s, pre) != 1) continue
+      if (index(s, pre) != 1 || (r, s) in did) continue
+      did[r, s] = 1
       parts = split(s, p, "/")
       if (own != "" && parts >= 4 && p[3] != own) {
         finding("misplaced: " lab " records " nm " in " st[j] ", a place of another repository")
+        continue
+      }
+      if (own != "" && parts == 3 && k in isset && !sees(k, own) && unsure(k, own)) {
+        maybe[k] = 1
         continue
       }
       if (own != "" && parts == 3 && k in isset && !sees(k, own)) {
@@ -249,7 +268,7 @@ END {
   for (i = 1; i <= nset; i++) {
     k = setk[i]; split(k, kk, SUBSEP)
     m = split(holders[k], h, " ")
-    if (m == 0 && !heldback(k))
+    if (m == 0 && !heldback(k) && !(k in maybe))
       finding("unrecorded: " splace[k] " " sname[k] ", last set " sdate[k] ": no record lists this place")
     if (m >= 2)
       finding("twice: " splace[k] " " sname[k] " has full records in " rlabel[rfile[h[1]]] " and " rlabel[rfile[h[2]]])

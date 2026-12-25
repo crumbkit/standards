@@ -31,7 +31,8 @@ canary=CANARY-VALUE-7f3a9e
 # but GET, logging WRITE. It copies the script's temporary folder into its
 # own folder under $snap before and after each call, so a test can read every file the script wrote,
 # including any file that holds gh's own output. `gh api -i /` prints the
-# headers in $api/root.headers, as gh prints a response's headers.
+# headers in $api/root.headers, as gh prints a response's headers. A file
+# <path>.empty makes the call exit 0 and print nothing.
 cat >"$work/bin/gh" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$STUB_LOG"
@@ -60,6 +61,7 @@ if [ -f "$file.status" ]; then
   echo "gh: Refused $STUB_CANARY (HTTP $(cat "$file.status"))" >&2
   exit 1
 fi
+[ -f "$file.empty" ] && exit 0
 if [ "$include" = 1 ]; then
   [ -f "$file.headers" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
   cat "$file.headers"
@@ -238,7 +240,7 @@ check "a full record whose secret is not set where it says exits 1" \
 
 wider_selected_visibility_is_a_finding() {
   put orgs/acme/actions/secrets/DEPLOY_TOKEN/repositories.json \
-    '{"repositories":[{"name":"widgets"},{"name":"tools"}]}'
+    '{"total_count":2,"repositories":[{"name":"widgets"},{"name":"tools"}]}'
   run
   exits 1 && prints "^wider: github/acme/actions DEPLOY_TOKEN is visible to tools"
 }
@@ -509,7 +511,7 @@ output_holds_only_names_places_and_dates() {
   put repos/acme/widgets/actions/secrets.json '{"total_count":1,"secrets":[
  {"name":"STRAY_KEY","created_at":"1999-09-09T00:00:00Z","updated_at":"2026-11-02T00:00:00Z","value":"'"$canary"'"}]}'
   put orgs/acme/actions/secrets/DEPLOY_TOKEN/repositories.json \
-    '{"repositories":[{"name":"widgets","full_name":"acme/widgets","html_url":"https://example.invalid/acme/widgets"}]}'
+    '{"total_count":1,"repositories":[{"name":"widgets","full_name":"acme/widgets","html_url":"https://example.invalid/acme/widgets"}]}'
   today=2027-01-20
   run
   exits 1 && ! grep -q -e 1999-09-09 -e https -e '"' -e "$canary" "$out" &&
@@ -778,5 +780,61 @@ Content-Type: application/json'
 check "a gh sign-in that shows no scopes, such as a fine-grained token, is still audited" \
   sign_in_that_shows_no_scopes_is_audited
 
+
+unread_selected_list_holds_back_misplaced_and_unrecorded() {
+  echo 403 >"$api/orgs/acme/actions/secrets/DEPLOY_TOKEN/repositories.status"
+  run
+  exits 2 && says "could not read orgs/acme/actions/secrets/DEPLOY_TOKEN/repositories: HTTP 403" &&
+    ! prints "^misplaced:" && ! prints "^unrecorded:"
+}
+check "when an organisation secret's selected list cannot be read, its record prints no misplaced and the secret no unrecorded" \
+  unread_selected_list_holds_back_misplaced_and_unrecorded
+
+unknown_repository_visibility_holds_back_misplaced_and_unrecorded() {
+  edit orgs/acme/actions/secrets.json 's/"selected"/"private"/'
+  edit orgs/acme/repos.json 's/"name":"widgets","archived":false,"visibility":"public"/"name":"widgets","archived":false/'
+  run
+  exits 2 && says "widgets has no visibility" && ! prints "^misplaced:" && ! prints "^unrecorded:"
+}
+check "when a repository's visibility is missing, its record of a private organisation secret prints no misplaced and the secret no unrecorded" \
+  unknown_repository_visibility_holds_back_misplaced_and_unrecorded
+
+list_without_total_count_exits_2() {
+  put repos/acme/docs/actions/secrets.json '{"secrets":[]}'
+  run
+  exits 2 && says "could not read repos/acme/docs/actions/secrets: the answer gives no total_count"
+}
+check "a list answer that holds a list but no total_count exits 2" list_without_total_count_exits_2
+
+place_listed_twice_in_one_record_is_no_finding() {
+  edit repos/acme/widgets/contents/secrets.toml 's#^stores = \["github/acme/actions"\]#stores = ["github/acme/actions", "github/acme/actions"]#'
+  run
+  exits 0
+}
+check "a record whose stores lists one place twice is no twice finding" \
+  place_listed_twice_in_one_record_is_no_finding
+
+exported_mode_changes_nothing() {
+  put repos/acme/widgets/actions/secrets.json "$stray_secret"
+  MODE=date DATE=2026-12-25
+  export MODE DATE
+  run
+  unset MODE DATE
+  exits 1 && prints "^unrecorded: github/acme/widgets/actions STRAY_KEY"
+}
+check "MODE=date and DATE in the caller's environment change nothing" exported_mode_changes_nothing
+
+empty_answers_exit_2() {
+  : >"$api/root.empty"
+  run
+  exits 2 && says "could not read the sign-in's scopes" && rm "$api/root.empty" &&
+    : >"$api/orgs/acme/actions/secrets.empty" && run && exits 2 &&
+    says "could not read orgs/acme/actions/secrets: gh printed nothing" &&
+    rm "$api/orgs/acme/actions/secrets.empty" &&
+    : >"$api/orgs/acme/repos.empty" && run && exits 2 &&
+    says "could not read orgs/acme/repos?type=all: gh printed nothing"
+}
+check "a gh call that exits 0 and prints nothing exits 2, for the scope check, a list and the repository list" \
+  empty_answers_exit_2
 
 exit "$failed"
