@@ -114,6 +114,32 @@ or the merge queue's `merge_group.base_sha`:
 bin/file-size <base-commit>
 ```
 
+## Auditing secrets
+
+`bin/secret-audit` compares the secrets that GitHub lists as set in an
+organisation with their records in each repository's `secrets.toml` and in
+any record file given. It reports a set secret that no record lists, a
+recorded secret that is not set, a record in the wrong repository, two full
+records of one place, a secret visible to more repositories than its record
+says, a repository copy that hides the organisation's, a secret last set
+longer ago than its record allows, a record that expires within 21 days,
+and a pointer record whose target holds no full record. A repository's
+`secrets.toml` records the places of that repository, and the organisation
+secrets it can see. It prints names, places and dates, never a value. Its
+header lists what it reads and its exit codes, and
+[lib/secret-audit.awk](lib/secret-audit.awk) holds its record reader and
+report.
+
+```sh
+bin/secret-audit <organisation> [<record file>...]
+```
+
+It sends only GET requests through `gh api`. The sign-in needs the
+`admin:org` scope to list the organisation's secrets and the `repo` scope
+to see its private repositories; when GitHub shows the scopes and `repo`
+is missing, the script stops with exit 2. It runs on the owner's Mac and
+not in CI, where it would need that credential stored.
+
 ## Tests
 
 ```sh
@@ -122,6 +148,7 @@ sh tests/docs-tree.sh
 bash tests/file-size.sh
 sh tests/repo-standards.sh
 sh tests/compliance-results.sh
+sh tests/secret-audit.sh
 shellcheck bin/* scripts/*.sh tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 ```
