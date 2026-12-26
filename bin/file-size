@@ -14,7 +14,10 @@
 # only for its own lines.
 #
 # A source file has one of the extensions rs, star, ts, tsx, js, jsx, mjs,
-# swift, py, sh, rb, go and kt. Left out are tests.rs, *_tests.rs,
+# swift, py, sh, rb, go and kt, or has no extension and a first line that
+# is a #! line naming sh, bash, zsh, python, python3, ruby or node, directly
+# or through env, such as #!/usr/bin/env bash. A first line that holds a
+# NUL or that git cannot read counts as no #! line. Left out are tests.rs, *_tests.rs,
 # *_spec.rb, *.test.*, *.spec.*, *_test.*, test_*.py, files under a tests/,
 # test/, __tests__/, Tests/, spec/, benches/, fixtures/ or vendor/ folder,
 # and files that .gitattributes at the commit marks linguist-generated or
@@ -105,13 +108,46 @@ marked() {
   return 1
 }
 
+# shebang <commit> <path> succeeds when the first line of <path> at
+# <commit> is a #! line naming a language REPO-12 counts. It reads at most
+# 256 bytes and turns each NUL or other control character into ?. A line
+# that then holds a ?, as a binary file does, fails, and so does a file git
+# cannot read, without a message.
+shebang() {
+  local line words interpreter i=0
+  line="$(set +o pipefail; git cat-file blob "$1:$2" 2>/dev/null | head -c 256 | head -n 1 | LC_ALL=C tr -d '\r\n' | LC_ALL=C tr -c '[:print:]\t' '?')"
+  case "$line" in
+    *'?'*) return 1 ;;
+    '#!'*) ;;
+    *) return 1 ;;
+  esac
+  read -r -a words <<<"${line#??}" || true
+  interpreter="${words[0]:-}"
+  # env takes options such as -S and settings such as LC_ALL=C before the
+  # name of the program it runs.
+  if [ "${interpreter##*/}" = env ]; then
+    for ((i = 1; i < ${#words[@]}; i++)); do
+      case "${words[i]}" in
+        -* | *=*) ;;
+        *) break ;;
+      esac
+    done
+    interpreter="${words[i]:-}"
+  fi
+  case "${interpreter##*/}" in
+    sh | bash | zsh | python | python3 | ruby | node) return 0 ;;
+  esac
+  return 1
+}
+
 # counted <commit> <path> succeeds for a source file that REPO-12 counts.
 counted() {
   local path="$2" name
   name="${path##*/}"
   case "$name" in
     *.rs | *.star | *.ts | *.tsx | *.js | *.jsx | *.mjs | *.swift | *.py | *.sh | *.rb | *.go | *.kt) ;;
-    *) return 1 ;;
+    *.*) return 1 ;;
+    *) shebang "$1" "$path" || return 1 ;;
   esac
   case "$name" in
     tests.rs | *_tests.rs | *_spec.rb | *.test.* | *.spec.* | *_test.* | test_*.py) return 1 ;;
@@ -140,17 +176,23 @@ breaks=()
 
 # check <base-path or empty> <head-path> compares one file.
 check() {
-  local old_path="$1" new_path="$2" before=0 after name
+  local old_path="$1" new_path="$2" before=0 after name left_out=0
   counted HEAD "$new_path" || return 0
   after="$(line_count HEAD "$new_path")" || exit 2
   [ "$after" -gt "$limit" ] || return 0
   # A file the script left out at the base, such as tests/suite.rs renamed
-  # to src/suite.rs, counts as new, so its base length is 0.
+  # to src/suite.rs, or a script that gains its #! line, counts as new, so
+  # its base length is 0.
   if [ -n "$old_path" ] && counted "$merge_base" "$old_path"; then
     before="$(line_count "$merge_base" "$old_path")" || exit 2
+  elif [ -n "$old_path" ]; then
+    old_path=""
+    left_out=1
   fi
   name="$(quoted "$new_path")"
-  if [ -z "$old_path" ]; then
+  if [ "$left_out" -eq 1 ]; then
+    breaks+=("$name: 0 -> $after lines; the merge base did not count this file (it sat at a path the script leaves out, or had no #! line the script counts), so it counts as new and is over the limit of $limit; remove $((after - limit)) lines or split it")
+  elif [ -z "$old_path" ]; then
     breaks+=("$name: 0 -> $after lines, a new file over the limit of $limit; remove $((after - limit)) lines or split it. If it moved from another path, move it in a pull request of its own and change it in the next, so git follows the rename")
   elif [ "$before" -le "$limit" ]; then
     breaks+=("$name: $before -> $after lines, which crosses the limit of $limit; remove $((after - limit)) lines or split the file so each part has at most $limit lines")
