@@ -85,11 +85,11 @@ jobs:
 
   # REPO-12 for this repository: file-size.yml, the workflow this
   # repository publishes, at the commit that standards/repo-standards.toml
-  # names, as every other crumbkit repository calls it. It fails a pull
-  # request that adds a source file over 400 lines, takes one past 400, or
-  # grows one already over 400. It compares a pull request with its base,
-  # so it runs on pull requests only, and it is not a case of the suite
-  # `gates`.
+  # names, as the other crumbkit repositories that adopt REPO-12 call it.
+  # It fails a pull request that adds a source file over 400 lines, takes
+  # one past 400, or grows one already over 400. It compares a pull request
+  # with its base, so it runs on pull requests only, and it is not a case
+  # of the suite `gates`.
   file-size:
     if: github.event_name == 'pull_request'
     permissions:
