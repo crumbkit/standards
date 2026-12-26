@@ -156,7 +156,7 @@ new_script() {
 
 # A file without an extension counts when its #! line names sh, bash, zsh,
 # python, python3, ruby or node, directly or through env.
-for line in '#!/bin/sh' '#!/bin/bash' '#!/bin/zsh' '#! /bin/sh' '#!/usr/bin/env bash' '#!/usr/bin/python3' '#!/usr/bin/env python3' '#!/usr/bin/env python' '#!/usr/bin/env -S python3 -u' '#!/usr/bin/env ruby' '#!/usr/bin/env node' '#!/bin/bash -eu'; do
+for line in '#!/bin/sh' '#!/bin/bash' '#!/bin/zsh' '#! /bin/sh' '#!/usr/bin/env bash' '#!/usr/bin/python3' '#!/usr/bin/env python3' '#!/usr/bin/env python' '#!/usr/bin/env -S python3 -u' '#!/usr/bin/env ruby' '#!/usr/bin/env node' '#!/bin/bash -eu' '#!/usr/bin/env -Sbash -e' '#!/usr/bin/env LC_ALL=C python3'; do
   new_script scripts/runbook "$line" 401 "a new extensionless file of 401 lines with $line fails" 1 '"scripts/runbook": 0 -> 401 lines'
 done
 new_script scripts/runbook '#!/usr/bin/env bash' 400 "a new extensionless file of 400 lines with a bash #! line passes" 0
@@ -341,7 +341,7 @@ head_branch
 mkdir -p crates/a/src
 git mv crates/a/tests/suite.rs crates/a/src/prod.rs
 commit rename
-expect "a test file of 3000 lines renamed to a production path fails" 1 '"crates/a/src/prod.rs": 0 -> 3000 lines'
+expect "a test file of 3000 lines renamed to a production path fails" 1 '"crates/a/src/prod.rs": 0 -> 3000 lines; the merge base did not count this file'
 new_repo
 write crates/a/tests/suite.rs 3000
 commit base-file

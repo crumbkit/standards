@@ -105,7 +105,8 @@ bin/docs-tree [--gate] [<repository>]
 `bin/file-size` judges REPO-12 for the commit checked out, against the
 merge base of HEAD and a base commit, and exits 1 when a source file
 breaks it. Its header lists the source files and the files it leaves out.
-It needs `bash`, `awk`, `head`, `tr` and `git` 2.40 or newer. The reusable workflow
+It needs `bash`, `awk`, `head`, `tr` and `git` 2.40 or newer. The
+reusable workflow
 [.github/workflows/file-size.yml](.github/workflows/file-size.yml) runs
 it from the commit an adopter's index names, with the pull request's base
 or the merge queue's `merge_group.base_sha`:
