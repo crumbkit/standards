@@ -136,6 +136,81 @@ for name in README.md data.json notes.txt Makefile; do
   new_file "tools/x/$name" 2000 "a new $name of 2000 lines passes" 0
 done
 
+# script <path> <first-line> <count> writes a file of <count> lines whose
+# first line is <first-line>.
+script() {
+  mkdir -p "$(dirname "$1")"
+  { printf '%s\n' "$2"; lines $(($3 - 1)); } >"$1"
+}
+
+# new_script <path> <first-line> <count> <name> <status> [<text>] checks a
+# branch that adds one file of <count> lines whose first line is
+# <first-line>.
+new_script() {
+  new_repo
+  head_branch
+  script "$1" "$2" "$3"
+  commit add
+  expect "$4" "$5" "${6:-}"
+}
+
+# A file without an extension counts when its #! line names sh, bash, zsh,
+# python, python3, ruby or node, directly or through env.
+for line in '#!/bin/sh' '#!/bin/bash' '#!/bin/zsh' '#! /bin/sh' '#!/usr/bin/env bash' '#!/usr/bin/python3' '#!/usr/bin/env python3' '#!/usr/bin/env python' '#!/usr/bin/env -S python3 -u' '#!/usr/bin/env ruby' '#!/usr/bin/env node' '#!/bin/bash -eu' '#!/usr/bin/env -Sbash -e' '#!/usr/bin/env LC_ALL=C python3'; do
+  new_script scripts/runbook "$line" 401 "a new extensionless file of 401 lines with $line fails" 1 '"scripts/runbook": 0 -> 401 lines'
+done
+new_script scripts/runbook '#!/usr/bin/env bash' 400 "a new extensionless file of 400 lines with a bash #! line passes" 0
+new_script scripts/runbook $'#!/bin/sh\r' 401 "a new extensionless file of 401 lines whose #!/bin/sh line ends in CR LF fails" 1 '"scripts/runbook": 0 -> 401 lines'
+for line in '#!/usr/bin/env fish' '#!/usr/bin/perl' '#!/usr/bin/awk -f' '# not a #! line' '#!'; do
+  new_script scripts/runbook "$line" 2000 "a new extensionless file of 2000 lines with $line passes" 0
+done
+new_script tools/x/notes.txt '#!/bin/sh' 2000 "a new notes.txt of 2000 lines with a #! line passes" 0
+new_script tests/run '#!/bin/sh' 2000 "a new extensionless file under tests/ with a #! line passes" 0
+
+# A binary file without an extension passes and prints no error.
+new_repo
+head_branch
+mkdir -p bin
+{ printf '\177ELF\0\0\0\1'; lines 2000; } >bin/tool
+printf '#!\0\0\0/bin/sh\n' >bin/nul-shebang
+lines 2000 >>bin/nul-shebang
+commit add
+expect "a new binary file of 2000 lines passes" 0 "file-size: no source file crossed"
+[ "$output" = "file-size: no source file crossed 400 lines or grew while over it" ] || fail "a new binary file prints nothing else" "unexpected output"
+
+# The base reads the first line of the file at the merge base.
+new_repo
+script scripts/runbook '#!/usr/bin/env bash' 450
+commit base-file
+head_branch
+script scripts/runbook '#!/usr/bin/env bash' 451
+commit grow
+expect "an extensionless bash file of 450 lines that grows to 451 fails" 1 '"scripts/runbook": 450 -> 451 lines'
+
+new_repo
+script scripts/runbook '# no #! yet' 450
+commit base-file
+head_branch
+script scripts/runbook '#!/bin/sh' 450
+commit gain
+expect "an extensionless file of 450 lines that gains a #! line fails as new to the check" 1 '"scripts/runbook": 0 -> 450 lines; the merge base did not count this file'
+
+new_repo
+script scripts/runbook '# no #! yet' 300
+commit base-file
+head_branch
+script scripts/runbook '#!/bin/sh' 301
+commit gain
+expect "an extensionless file of 300 lines that gains a #! line and grows to 301 passes" 0
+
+new_repo
+script scripts/runbook '#!/bin/sh' 450
+commit base-file
+head_branch
+script scripts/runbook '# no #! now' 900
+commit lose
+expect "an extensionless file of 450 lines that loses its #! line and grows to 900 passes" 0
+
 # A renamed file is compared with its old path.
 for ext in rs ts; do
   new_repo
@@ -266,7 +341,7 @@ head_branch
 mkdir -p crates/a/src
 git mv crates/a/tests/suite.rs crates/a/src/prod.rs
 commit rename
-expect "a test file of 3000 lines renamed to a production path fails" 1 '"crates/a/src/prod.rs": 0 -> 3000 lines'
+expect "a test file of 3000 lines renamed to a production path fails" 1 '"crates/a/src/prod.rs": 0 -> 3000 lines; the merge base did not count this file'
 new_repo
 write crates/a/tests/suite.rs 3000
 commit base-file
