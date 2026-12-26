@@ -1,7 +1,7 @@
 # Runs the tests of bin/rule-groups, bin/docs-tree, bin/file-size, bin/secret-audit (with lib/secret-audit.awk) and the standard repo-standards,
 # shellchecks the scripts, and checks the Dependabot template. `compliance`
 # uploads trew's report of standards.toml from every run on main that is not
-# a pull request.
+# a pull request, and `file-size` checks REPO-12 on each pull request.
 name: CI
 
 on:
@@ -69,7 +69,7 @@ jobs:
           persist-credentials: false
       - run: pipx run --spec check-jsonschema==0.40.0 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 
-  # trew's judgement of standards.toml, whose one rule, REPO-1, holds each
+  # trew's judgement of standards.toml, whose rule REPO-1 holds each
   # AGENTS.md to at most 200 words (repo-standards.toml). The reusable
   # workflow runs `trew validate` and `trew report --gate`, which fails when
   # a rule is failing or not_readable, and uploads nothing. It runs on each
@@ -82,6 +82,19 @@ jobs:
     uses: crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0
     with:
       gate: true
+
+  # REPO-12 for this repository: file-size.yml, the workflow this
+  # repository publishes, at the commit that standards/repo-standards.toml
+  # names, as every other crumbkit repository calls it. It fails a pull
+  # request that adds a source file over 400 lines, takes one past 400, or
+  # grows one already over 400. It compares a pull request with its base,
+  # so it runs on pull requests only, and it is not a case of the suite
+  # `gates`.
+  file-size:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read # The reusable workflow's actions/checkout reads the repository.
+    uses: crumbkit/standards/.github/workflows/file-size.yml@b32c7266a366e3a69cf931d0f392aa4d7ee71606
 
   # The results file of the suite `gates`, whose cases are the jobs above
   # that test this repository. scripts/compliance-results.sh writes it from
