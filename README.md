@@ -108,8 +108,8 @@ breaks it. Its header lists the source files and the files it leaves out.
 It needs `bash`, `awk`, `head`, `tr` and `git` 2.40 or newer. The
 reusable workflow
 [.github/workflows/file-size.yml](.github/workflows/file-size.yml) runs
-it from the commit an adopter's index names, with the pull request's base
-or the merge queue's `merge_group.base_sha`:
+it from the commit an adopter's index names, with the pull request's base,
+the merge queue's `merge_group.base_sha`, or `HEAD^1` in a run on `main`:
 
 ```sh
 bin/file-size <base-commit>

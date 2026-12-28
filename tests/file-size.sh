@@ -574,6 +574,7 @@ awk '
   inside { match($0, /^ */); if (RLENGTH <= indent) exit; print substr($0, indent + 3) }
 ' "$workflow" >"$judge_step"
 mkdir -p "$scratch/runner"
+# shellcheck disable=SC2016 # $1 expands when the stand-in runs.
 printf '#!/bin/sh\necho "judged $1"\n' >"$scratch/runner/file-size"
 pr_base=0123456789abcdef0123456789abcdef01234567
 # judge <name> <event> <ref> <base> <status> <text> runs the step as GitHub
