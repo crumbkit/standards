@@ -2,9 +2,9 @@
 # check calls each test function by name, which shellcheck cannot follow.
 # shellcheck disable=SC2329
 # Tests how CI's `compliance` job gives each case of standards.toml's suite
-# `gates` its job's result: standards.toml's `[[job]]` entries name the
-# cases, and the job passes GitHub's `needs` to trew's compliance.yml,
-# whose `trew results from-jobs` reads them. Each test prints "ok" or
+# `gates`, and REPO-12, its job's result: standards.toml's `[[job]]` entries
+# name the cases and the rule, and the job passes GitHub's `needs` to
+# trew's compliance.yml, whose `trew results from-jobs` reads them. Each test prints "ok" or
 # "FAIL" with its name, and the script exits 1 when any test fails.
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -60,11 +60,12 @@ standards_toml_is_v3() {
   has 'schema = "trew/standards/v3"'
 }
 
-each_gate_job_judges_its_case() {
+each_job_judges_its_case_or_rule() {
   jobs
   [ "$(cat "$out")" = "shellcheck gates/shellcheck
 tests gates/tests
-template gates/template" ]
+template gates/template
+file-size repo-standards/REPO-12" ]
 }
 
 # The job passes GitHub's expression `${{ toJSON(needs) }}`, which the test
@@ -72,7 +73,7 @@ template gates/template" ]
 # shellcheck disable=SC2016
 compliance_reads_the_gate_jobs_from_every_run_on_main() {
   compliance
-  has '    needs: [shellcheck, tests, template]' &&
+  has '    needs: [shellcheck, tests, template, file-size]' &&
     [ "$(sed -n '/^    if: >-$/,/^    [^ ]/p' "$out" | sed '$d')" = "    if: >-
       !cancelled()
       && github.event_name != 'pull_request'
@@ -82,6 +83,27 @@ compliance_reads_the_gate_jobs_from_every_run_on_main() {
     lacks 'results-artifact'
 }
 
+# file_size writes the lines of ci.yml's job `file-size` to $out, as
+# compliance does for its job.
+file_size() {
+  awk '
+    $0 == "  file-size:" { inside = 1; print; next }
+    inside && /^  [^ ]/ { exit }
+    inside { print }
+  ' "$ci" >"$out"
+}
+
+# The job runs on pull requests, in the merge queue and in every run on
+# main, and calls file-size.yml at the commit that the index names, so the
+# two move together.
+file_size_runs_on_main_at_the_index_commit() {
+  file_size
+  index=$(sed -n 's/^commit = "\([0-9a-f]\{40\}\)"$/\1/p' standards/repo-standards.toml)
+  [ -n "$index" ] &&
+    has "    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'" &&
+    has "    uses: crumbkit/standards/.github/workflows/file-size.yml@$index"
+}
+
 the_results_job_its_artifact_and_the_script_are_gone() {
   grep -nE -e 'compliance-results' -e '^  results:$' "$ci" >"$out"
   ls scripts/compliance-results.sh >>"$out" 2>/dev/null
@@ -89,8 +111,9 @@ the_results_job_its_artifact_and_the_script_are_gone() {
 }
 
 check "standards.toml is trew/standards/v3" standards_toml_is_v3
-check "each gate job judges its case" each_gate_job_judges_its_case
+check "each job judges its case or rule" each_job_judges_its_case_or_rule
 check "compliance reads the gate jobs from every run on main" compliance_reads_the_gate_jobs_from_every_run_on_main
+check "file-size runs on main at the index's commit" file_size_runs_on_main_at_the_index_commit
 check "the results job, its artifact and the script are gone" the_results_job_its_artifact_and_the_script_are_gone
 
 exit "$failed"
