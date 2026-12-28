@@ -488,6 +488,62 @@ for depth in 1 full; do
   fi
 done
 
+# On main, the workflow gives the script HEAD^1, so each merged commit is
+# compared with its first parent, which is also the merge base.
+new_repo
+write crates/a/src/big.rs 399
+commit base-file
+write crates/a/src/big.rs 401
+commit squash
+base='HEAD^1'
+expect "a squash commit on main that takes a file from 399 to 401 lines fails against HEAD^1" 1 '"crates/a/src/big.rs": 399 -> 401 lines'
+new_repo
+write crates/a/src/big.rs 399
+commit base-file
+write crates/a/src/big.rs 400
+commit squash
+base='HEAD^1'
+expect "a squash commit on main that takes a file from 399 to 400 lines passes against HEAD^1" 0
+
+new_repo
+write crates/a/src/over.rs 900
+commit base-file
+write crates/a/src/over.rs 850
+commit shrink
+base='HEAD^1'
+expect "a commit on main that shrinks a 900-line file passes against HEAD^1" 0
+new_repo
+write crates/a/src/over.rs 900
+commit base-file
+sed -i.bak 's/line 5$/line five/' crates/a/src/over.rs && rm crates/a/src/over.rs.bak
+commit edit
+base='HEAD^1'
+expect "a commit on main that edits a 900-line file and keeps its length passes against HEAD^1" 0
+
+# merge_commit <count> merges, with a merge commit, a branch that takes a
+# 450-line file to <count> lines into a main that moved meanwhile.
+merge_commit() {
+  new_repo
+  write crates/a/src/over.rs 450
+  commit base-file
+  head_branch
+  write crates/a/src/over.rs "$1"
+  commit change
+  git switch -q main
+  write crates/a/src/other.rs 10
+  commit main-moves
+  git merge -q --no-ff --no-edit feature
+  base='HEAD^1'
+}
+merge_commit 500
+expect "a merge commit on main whose branch grows a 450-line file to 500 fails against its first parent" 1 '"crates/a/src/over.rs": 450 -> 500 lines'
+merge_commit 420
+expect "a merge commit on main whose branch shrinks a 450-line file to 420 passes against its first parent" 0
+
+new_repo
+base='HEAD^1'
+expect "a root commit has no HEAD^1 and exits 2" 2 '"HEAD^1" names no commit'
+
 # A base that names no commit exits 2.
 new_repo
 head_branch
@@ -506,8 +562,9 @@ fi
 cd "$scratch"
 
 # The judge step of file-size.yml runs the script on pull_request and
-# merge_group only. The step's shell runs here with a stand-in script that
-# prints "judged".
+# merge_group with their base commit, and on push, schedule and
+# workflow_dispatch of refs/heads/main with HEAD^1. The step's shell runs
+# here with a stand-in script that prints "judged" and its base.
 workflow="$(dirname "$script")/../.github/workflows/file-size.yml"
 judge_step="$scratch/judge.sh"
 awk '
@@ -517,22 +574,32 @@ awk '
   inside { match($0, /^ */); if (RLENGTH <= indent) exit; print substr($0, indent + 3) }
 ' "$workflow" >"$judge_step"
 mkdir -p "$scratch/runner"
-printf '#!/bin/sh\necho judged\n' >"$scratch/runner/file-size"
+printf '#!/bin/sh\necho "judged $1"\n' >"$scratch/runner/file-size"
+pr_base=0123456789abcdef0123456789abcdef01234567
+# judge <name> <event> <ref> <base> <status> <text> runs the step as GitHub
+# would for <event> on <ref>, with <base> as the expression gives it.
 judge() {
-  local name="$1" event="$2" want="$3" text="$4" got=0
-  output="$(GITHUB_EVENT_NAME="$event" BASE=0123456789abcdef0123456789abcdef01234567 RUNNER_TEMP="$scratch/runner" bash "$judge_step" 2>&1)" || got=$?
+  local name="$1" event="$2" ref="$3" base="$4" want="$5" text="$6" got=0
+  output="$(GITHUB_EVENT_NAME="$event" GITHUB_REF="$ref" BASE="$base" RUNNER_TEMP="$scratch/runner" bash "$judge_step" 2>&1)" || got=$?
   if [ "$got" -ne "$want" ]; then
     fail "$name" "exit $got, expected $want"
-  elif ! grep -qF -- "$text" <<<"$output"; then
-    fail "$name" "output lacks '$text'"
+  elif ! grep -qxF -- "$text" <<<"$output"; then
+    fail "$name" "output lacks the line '$text'"
   else
     echo "ok   $name"
   fi
 }
-judge "the workflow judges a pull_request" pull_request 0 judged
-judge "the workflow judges a merge_group" merge_group 0 judged
-judge "the workflow refuses pull_request_target with a base" pull_request_target 1 "is not pull_request or merge_group"
-judge "the workflow refuses push with a base" push 1 "is not pull_request or merge_group"
+judge "the workflow judges a pull_request against its base" pull_request refs/pull/1/merge "$pr_base" 0 "judged $pr_base"
+judge "the workflow judges a merge_group against its base" merge_group refs/heads/gh-readonly-queue/main/pr-1 "$pr_base" 0 "judged $pr_base"
+judge "the workflow refuses a pull_request with no base" pull_request refs/pull/1/merge "" 1 "file-size: the pull_request event gave no base commit"
+for event in push schedule workflow_dispatch; do
+  judge "the workflow judges a $event of main against HEAD^1" "$event" refs/heads/main "" 0 "judged HEAD^1"
+  judge "the workflow refuses a $event of another branch" "$event" refs/heads/feature "" 1 "file-size: a $event run is judged on refs/heads/main only"
+done
+judge "the workflow refuses a push of a tag" push refs/tags/main "" 1 "file-size: a push run is judged on refs/heads/main only"
+judge "the workflow refuses pull_request_target on main with a base" pull_request_target refs/heads/main "$pr_base" 1 "file-size: the event pull_request_target is not pull_request, merge_group, push, schedule or workflow_dispatch"
+judge "the workflow refuses pull_request_target on main with no base" pull_request_target refs/heads/main "" 1 "file-size: the event pull_request_target is not pull_request, merge_group, push, schedule or workflow_dispatch"
+judge "the workflow refuses a release event on main" release refs/heads/main "" 1 "file-size: the event release is not pull_request, merge_group, push, schedule or workflow_dispatch"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures case(s) failed"
