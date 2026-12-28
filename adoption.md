@@ -109,7 +109,7 @@ checks = ["`trew report --gate` in the `standards` job of .github/workflows/ci.y
 [[binding]]
 rule = "REPO-12"
 owners = ["every source file"]
-checks = ["crumbkit/standards' file-size.yml in the `file-size` job of .github/workflows/ci.yml, on every pull request and in the merge queue"]
+checks = ["crumbkit/standards' file-size.yml in the `file-size` job of .github/workflows/ci.yml, on every pull request, in the merge queue and on `main`, whose result trew reads through the `[[job]]` entry `file-size` of standards.toml"]
 ```
 
 A repository that adopts REPO-1 alone binds only REPO-1, and lists the
@@ -326,14 +326,14 @@ binds it, or lists it under standards.toml's `[[opt_out]]` with a reason,
 in the pull request that writes the index again at a commit that holds it.
 
 Call this repository's file-size.yml from a job that runs on every pull
-request, and in the merge queue when the repository has one, and add the
-job to the checks that branch protection of `main` requires. With the
-job named `file-size` as below, the check reports as `file-size /
-file-size`:
+request, in the merge queue when the repository has one, and in the
+workflow's runs on `main`, and add the job to the checks that branch
+protection of `main` requires. With the job named `file-size` as below,
+the check reports as `file-size / file-size`:
 
 ```yaml
 file-size:
-  if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+  if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
   permissions:
     contents: read
   uses: crumbkit/standards/.github/workflows/file-size.yml@<commit>
@@ -349,7 +349,48 @@ The job compares each source file with itself at the merge base of the
 pull request and its base, so growth on `main` after the branch point
 is not counted against this pull request. It prints each file that
 breaks the rule with both line counts and the lines to remove. It uploads
-no results, and trew does not judge REPO-12.
+no results.
+
+In a push, schedule or workflow_dispatch run of `main`, the job compares
+the checked-out commit with its first parent, `HEAD^1`. A squash or merge
+commit is judged as one change; a push of several commits is judged by
+its last commit alone. Any other event or ref fails the job, so a caller
+whose workflow also runs on other events of `main`, such as
+`pull_request_target` or `workflow_run`, leaves those out of the job's
+`if:`. A failed run on `main` marks only that run's `file-size` job
+failed, and blocks no pull request.
+
+trew 0.8.0 or newer gives REPO-12 the job's result when standards.toml
+names the job and the rule:
+
+```toml
+[[job]]
+name = "file-size"
+judges = ["repo-standards/REPO-12"]
+```
+
+and the `compliance` job lists `file-size` in its `needs`, runs when a
+job it needs fails, and passes `needs` to trew:
+
+```yaml
+compliance:
+  needs: [file-size]
+  if: >-
+    !cancelled()
+    && github.event_name != 'pull_request'
+    && github.event_name != 'merge_group'
+    && github.ref == 'refs/heads/main'
+  permissions:
+    contents: read
+  uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
+  with:
+    needs: ${{ toJSON(needs) }}
+```
+
+`<trew commit>` is the commit of crumbkit/trew's tag v0.8.0 or of a newer
+tag, because compliance.yml takes the `needs` input from v0.8.0 on.
+Without `!cancelled()`, GitHub skips the `compliance` job when
+`file-size` fails, and the report never shows the failure.
 
 Run the script on a clone before you push:
 

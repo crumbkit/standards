@@ -1,14 +1,15 @@
 # The file-size job a repository calls to judge REPO-12 of repo-standards
-# on its pull requests and in its merge queue. It runs bin/file-size from
-# the commit of crumbkit/standards that the caller's index names, so moving
-# the index's pin moves the check too. It fails when a source file breaks
-# REPO-12, and uploads nothing.
+# on its pull requests, in its merge queue and on main. It runs
+# bin/file-size from the commit of crumbkit/standards that the caller's
+# index names, so moving the index's pin moves the check too. It fails when
+# a source file breaks REPO-12, and uploads nothing.
 #
-# A caller runs it on every pull request, and on merge_group when the
-# repository has a merge queue, and requires its check:
+# A caller runs it on every pull request, on merge_group when the
+# repository has a merge queue, and in its runs on main, and requires its
+# check on pull requests:
 #
 #   file-size:
-#     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+#     if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
 #     permissions:
 #       contents: read
 #     uses: crumbkit/standards/.github/workflows/file-size.yml@<commit>
@@ -19,7 +20,14 @@
 #
 # The job compares HEAD with the pull request's base commit, or with
 # merge_group.base_sha in a merge queue, so the checkout fetches the whole
-# history. Any other event, pull_request_target included, fails the job.
+# history. On a push, schedule or workflow_dispatch run of refs/heads/main
+# it compares HEAD with HEAD^1, its first parent, so a squash or merge
+# commit is judged as one change and a push of several commits by its last
+# commit alone; a failed run there fails only that run's job. A caller
+# names that job in a `[[job]]` entry of standards.toml that judges
+# repo-standards/REPO-12, so trew's report from main gets its result. Any
+# other event or ref, pull_request_target included, fails the job, so a
+# caller that runs on other events of main leaves them out of its `if:`.
 name: File size
 
 on:
@@ -62,20 +70,29 @@ jobs:
             exit 1
           fi
       # The base reaches the script through env, so no expression is
-      # interpolated into a shell command.
+      # interpolated into a shell command. A run on main has no base in its
+      # event, so it takes HEAD^1; GITHUB_REF is never printed.
       - name: judge
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            pull_request | merge_group) ;;
+            pull_request | merge_group)
+              if [ -z "$BASE" ]; then
+                echo "file-size: the $GITHUB_EVENT_NAME event gave no base commit" >&2
+                exit 1
+              fi
+              ;;
+            push | schedule | workflow_dispatch)
+              if [ "$GITHUB_REF" != refs/heads/main ]; then
+                echo "file-size: a $GITHUB_EVENT_NAME run is judged on refs/heads/main only" >&2
+                exit 1
+              fi
+              BASE='HEAD^1'
+              ;;
             *)
-              echo "file-size: the event $GITHUB_EVENT_NAME is not pull_request or merge_group; call this workflow on those two events only" >&2
+              echo "file-size: the event $GITHUB_EVENT_NAME is not pull_request, merge_group, push, schedule or workflow_dispatch" >&2
               exit 1
               ;;
           esac
-          if [ -z "$BASE" ]; then
-            echo "file-size: the $GITHUB_EVENT_NAME event gave no base commit" >&2
-            exit 1
-          fi
           bash "$RUNNER_TEMP/file-size" "$BASE"
