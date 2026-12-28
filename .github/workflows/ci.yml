@@ -71,17 +71,28 @@ jobs:
       - run: pipx run --spec check-jsonschema==0.40.0 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 
   # trew's judgement of standards.toml, whose rule REPO-1 holds each
-  # AGENTS.md to at most 200 words (repo-standards.toml). The reusable
-  # workflow runs `trew validate` and `trew report --gate`, which fails when
-  # a rule is failing or not_readable, and uploads nothing. It runs on each
-  # pull request, and the ruleset requires its check, `standards /
-  # compliance`.
+  # AGENTS.md to at most 200 words and whose rule REPO-12 takes the
+  # `file-size` job's result (repo-standards.toml). The reusable workflow
+  # runs `trew validate`, `trew results from-jobs` with GitHub's `needs` and
+  # `trew report --gate`, which fails when a rule is failing or
+  # not_readable, and uploads nothing. It waits for the jobs that
+  # `compliance` waits for and runs on each pull request unless the run is
+  # cancelled. A failed `file-size` job makes REPO-12 fail, and a cancelled
+  # or skipped one makes it not_readable, so either fails this job. The
+  # ruleset requires its check, `standards / compliance`, so a failed
+  # `file-size` job blocks the merge. The cases of the suite `gates` are
+  # not rules, so a failed shellcheck, tests or template job does not fail
+  # this job.
   standards:
-    if: github.event_name == 'pull_request'
+    needs: [shellcheck, tests, template, file-size]
+    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'
     permissions:
       contents: read # The reusable workflow's actions/checkout reads the repository.
     uses: crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0
     with:
+      needs: ${{ toJSON(needs) }}
       gate: true
 
   # REPO-12 for this repository: file-size.yml, the workflow this
@@ -90,8 +101,8 @@ jobs:
   # It fails a pull request that adds a source file over 400 lines, takes
   # one past 400, or grows one already over 400. A pull request is compared
   # with its base, and a run on main compares the newest commit with its
-  # first parent. Its result on main is REPO-12's result in the report, so
-  # it is in the `needs` of `compliance`, and it is not a case of the suite
+  # first parent. Its result is REPO-12's result, so it is in the `needs`
+  # of `standards` and `compliance`, and it is not a case of the suite
   # `gates`.
   file-size:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'

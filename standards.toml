@@ -20,11 +20,11 @@ index = "standards/repo-standards.toml"
 
 # The jobs of .github/workflows/ci.yml that test this repository, as one
 # result, which the report counts in the concern group Tests. CI's
-# `compliance` job passes GitHub's `needs` to trew, which gives each case
-# its job's result through the `[[job]]` entries below. A job that joins
-# them gets a case here, a `[[job]]` and a place in the `compliance` job's
-# `needs`, and it runs on the daily schedule too, because that run uploads
-# a report.
+# `standards` and `compliance` jobs pass GitHub's `needs` to trew, which
+# gives each case its job's result through the `[[job]]` entries below. A
+# job that joins them gets a case here, a `[[job]]` and a place in the
+# `needs` of both jobs, and it runs on the daily schedule too, because that
+# run uploads a report.
 # The adopted index titles no concern group `testing`, so the [[group]]
 # below sets its title, which keeps the suite in the Tests row on the
 # compliance page.
