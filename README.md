@@ -148,9 +148,9 @@ sh tests/rule-groups.sh
 sh tests/docs-tree.sh
 bash tests/file-size.sh
 sh tests/repo-standards.sh
-sh tests/compliance-results.sh
+sh tests/compliance.sh
 sh tests/secret-audit.sh
-shellcheck bin/* scripts/*.sh tests/*.sh
+shellcheck bin/* tests/*.sh
 check-jsonschema --builtin-schema vendor.dependabot templates/dependabot.yml
 ```
 

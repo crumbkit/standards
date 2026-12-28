@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       # shellcheck-py packages one shellcheck release, so the version is pinned.
-      - run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups bin/docs-tree bin/file-size bin/secret-audit scripts/compliance-results.sh tests/rule-groups.sh tests/docs-tree.sh tests/file-size.sh tests/repo-standards.sh tests/compliance-results.sh tests/secret-audit.sh
+      - run: pipx run --spec shellcheck-py==0.11.0.1 shellcheck bin/rule-groups bin/docs-tree bin/file-size bin/secret-audit tests/rule-groups.sh tests/docs-tree.sh tests/file-size.sh tests/repo-standards.sh tests/compliance.sh tests/secret-audit.sh
 
   tests:
     runs-on: ubuntu-24.04
@@ -51,7 +51,7 @@ jobs:
       - run: sh tests/docs-tree.sh
       - run: bash tests/file-size.sh
       - run: sh tests/repo-standards.sh
-      - run: sh tests/compliance-results.sh
+      - run: sh tests/compliance.sh
       # The stand-in gh of these tests applies --jq with jq, which the runner image has.
       - run: sh tests/secret-audit.sh
 
@@ -96,55 +96,28 @@ jobs:
       contents: read # The reusable workflow's actions/checkout reads the repository.
     uses: crumbkit/standards/.github/workflows/file-size.yml@b32c7266a366e3a69cf931d0f392aa4d7ee71606
 
-  # The results file of the suite `gates`, whose cases are the jobs above
-  # that test this repository. scripts/compliance-results.sh writes it from
-  # the jobs' results and `compliance` reports with it. It runs when a job
-  # fails too, so a failing job fails its case on the page. The results
-  # reach the script through env, so no expression is interpolated into a
-  # shell command.
-  results:
+  # trew's report of standards.toml, which compliance-site's
+  # `github-artifact` source reads as the artifact `compliance`. The
+  # reusable workflow runs `trew validate`, then `trew results from-jobs`
+  # with GitHub's `needs`, which gives each case of the suite `gates` the
+  # result of its job through the `[[job]]` entries of standards.toml, then
+  # `trew report` with those results, and uploads the report. It runs after
+  # the jobs above that test this repository in every run on main that is
+  # not a pull request or the merge queue: a push, a run started by hand on
+  # main and the daily schedule. It runs when a job fails too, so a failing
+  # job fails its case on the page. `needs` reaches trew only through the
+  # environment, so no expression is interpolated into a shell command.
+  # `trew report` exits with 0 whatever state the rules are in, so the job
+  # fails only when standards.toml, the index or `needs` is invalid.
+  compliance:
     needs: [shellcheck, tests, template]
     if: >-
       !cancelled()
       && github.event_name != 'pull_request'
       && github.event_name != 'merge_group'
       && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read # actions/checkout reads the repository.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: results
-        env:
-          SHELLCHECK: ${{ needs.shellcheck.result }}
-          TESTS: ${{ needs.tests.result }}
-          TEMPLATE: ${{ needs.template.result }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/results"
-          sh scripts/compliance-results.sh "shellcheck=$SHELLCHECK" "tests=$TESTS" "template=$TEMPLATE" > "$RUNNER_TEMP/results/gates.json"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: compliance-results
-          path: ${{ runner.temp }}/results/gates.json
-          if-no-files-found: error
-
-  # trew's report of standards.toml, which compliance-site's
-  # `github-artifact` source reads as the artifact `compliance`. The
-  # reusable workflow runs `trew validate` and `trew report` with the
-  # results file of the `results` job, and uploads the report. It runs after
-  # `results` in every run on main that is not a pull request or the merge
-  # queue: a push, a run started by hand on main and the daily schedule.
-  # When `results` fails, it does not run. `trew report` exits with 0
-  # whatever state the rules are in, so the job fails only when
-  # standards.toml, the index or the results file is invalid.
-  compliance:
-    needs: [results]
-    if: ${{ !cancelled() && needs.results.result == 'success' }}
     permissions:
       contents: read # The reusable workflow's actions/checkout reads the repository.
     uses: crumbkit/trew/.github/workflows/compliance.yml@16e6aa0a8a2824a3da36bc54a9dad624fff3eac2 # v0.9.0
     with:
-      results-artifact: compliance-results
+      needs: ${{ toJSON(needs) }}
