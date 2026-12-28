@@ -10,9 +10,10 @@ repository = "crumbkit/standards"
 set = "crumbkit/standards"
 
 # crumbkit/standards' repo-standards, whose REPO-1 holds each AGENTS.md to
-# at most 200 words and whose REPO-12 fails a pull request that grows a
-# source file past 400 lines. standards/repo-standards.toml is its index, which
-# trew's scripts/write-index writes from crumbkit/standards' commit.
+# at most 200 words and whose REPO-12 fails a pull request or a commit on
+# main that grows a source file past 400 lines.
+# standards/repo-standards.toml is its index, which trew's
+# scripts/write-index writes from crumbkit/standards' commit.
 [[adopt]]
 file = "repo-standards.toml"
 index = "standards/repo-standards.toml"
@@ -47,3 +48,10 @@ judges = ["gates/tests"]
 [[job]]
 name = "template"
 judges = ["gates/template"]
+
+# The `file-size` job of .github/workflows/ci.yml gives REPO-12 its result.
+# It runs on each pull request and in each run on main, where it compares
+# the newest commit with its first parent.
+[[job]]
+name = "file-size"
+judges = ["repo-standards/REPO-12"]
