@@ -1,7 +1,8 @@
 # Runs the tests of bin/rule-groups, bin/docs-tree, bin/file-size, bin/secret-audit (with lib/secret-audit.awk) and the standard repo-standards,
 # shellchecks the scripts, and checks the Dependabot template. `compliance`
 # uploads trew's report of standards.toml from every run on main that is not
-# a pull request, and `file-size` checks REPO-12 on each pull request.
+# a pull request, and `file-size` checks REPO-12 on each pull request and in
+# each run on main.
 name: CI
 
 on:
@@ -87,30 +88,32 @@ jobs:
   # repository publishes, at the commit that standards/repo-standards.toml
   # names, as the other crumbkit repositories that adopt REPO-12 call it.
   # It fails a pull request that adds a source file over 400 lines, takes
-  # one past 400, or grows one already over 400. It compares a pull request
-  # with its base, so it runs on pull requests only, and it is not a case
-  # of the suite `gates`.
+  # one past 400, or grows one already over 400. A pull request is compared
+  # with its base, and a run on main compares the newest commit with its
+  # first parent. Its result on main is REPO-12's result in the report, so
+  # it is in the `needs` of `compliance`, and it is not a case of the suite
+  # `gates`.
   file-size:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.ref == 'refs/heads/main'
     permissions:
       contents: read # The reusable workflow's actions/checkout reads the repository.
-    uses: crumbkit/standards/.github/workflows/file-size.yml@b32c7266a366e3a69cf931d0f392aa4d7ee71606
+    uses: crumbkit/standards/.github/workflows/file-size.yml@4a577b7c8d7c425816483fe03c642a2d406b474a
 
   # trew's report of standards.toml, which compliance-site's
   # `github-artifact` source reads as the artifact `compliance`. The
   # reusable workflow runs `trew validate`, then `trew results from-jobs`
-  # with GitHub's `needs`, which gives each case of the suite `gates` the
-  # result of its job through the `[[job]]` entries of standards.toml, then
-  # `trew report` with those results, and uploads the report. It runs after
-  # the jobs above that test this repository in every run on main that is
-  # not a pull request or the merge queue: a push, a run started by hand on
-  # main and the daily schedule. It runs when a job fails too, so a failing
-  # job fails its case on the page. `needs` reaches trew only through the
+  # with GitHub's `needs`, which gives each case of the suite `gates` and
+  # REPO-12 the result of its job through the `[[job]]` entries of
+  # standards.toml, then `trew report` with those results, and uploads the
+  # report. It runs after the jobs above in every run on main that is not a
+  # pull request or the merge queue: a push, a run started by hand on main
+  # and the daily schedule. It runs when a job fails too, so a failing job
+  # fails its case or rule on the page. `needs` reaches trew only through the
   # environment, so no expression is interpolated into a shell command.
   # `trew report` exits with 0 whatever state the rules are in, so the job
   # fails only when standards.toml, the index or `needs` is invalid.
   compliance:
-    needs: [shellcheck, tests, template]
+    needs: [shellcheck, tests, template, file-size]
     if: >-
       !cancelled()
       && github.event_name != 'pull_request'
