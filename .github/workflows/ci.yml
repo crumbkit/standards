@@ -105,11 +105,12 @@ jobs:
   # with GitHub's `needs`, which gives each case of the suite `gates` and
   # REPO-12 the result of its job through the `[[job]]` entries of
   # standards.toml, then `trew report` with those results, and uploads the
-  # report. It runs after the jobs above in every run on main that is not a
-  # pull request or the merge queue: a push, a run started by hand on main
-  # and the daily schedule. It runs when a job fails too, so a failing job
-  # fails its case or rule on the page. `needs` reaches trew only through the
-  # environment, so no expression is interpolated into a shell command.
+  # report. It runs after the jobs in its `needs` in every run on main that
+  # is not a pull request or the merge queue: a push, a run started by hand
+  # on main and the daily schedule. It runs when a job fails too, so a
+  # failing job fails its case or rule on the page. `needs` reaches trew
+  # only through the environment, so no expression is interpolated into a
+  # shell command.
   # `trew report` exits with 0 whatever state the rules are in, so the job
   # fails only when standards.toml, the index or `needs` is invalid.
   compliance:
