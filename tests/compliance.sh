@@ -1,10 +1,11 @@
 #!/bin/sh
 # check calls each test function by name, which shellcheck cannot follow.
 # shellcheck disable=SC2329
-# Tests how CI's `compliance` job gives each case of standards.toml's suite
-# `gates`, and REPO-12, its job's result: standards.toml's `[[job]]` entries
-# name the cases and the rule, and the job passes GitHub's `needs` to
-# trew's compliance.yml, whose `trew results from-jobs` reads them. Each
+# Tests how CI's `standards` and `compliance` jobs give each case of
+# standards.toml's suite `gates`, and REPO-12, its job's result:
+# standards.toml's `[[job]]` entries name the cases and the rule, and each
+# job passes GitHub's `needs` to trew's compliance.yml, whose `trew results
+# from-jobs` reads them. Each
 # test prints "ok" or "FAIL" with its name, and the script exits 1 when any
 # test fails.
 set -u
@@ -84,6 +85,31 @@ compliance_reads_its_jobs_from_every_run_on_main() {
     lacks 'results-artifact'
 }
 
+# standards writes the lines of ci.yml's job `standards` to $out, as
+# compliance does for its job.
+standards() {
+  awk '
+    $0 == "  standards:" { inside = 1; print; next }
+    inside && /^  [^ ]/ { exit }
+    inside { print }
+  ' "$ci" >"$out"
+}
+
+# The required check `standards / compliance` waits for the jobs that
+# `compliance` waits for, file-size included, and runs on each pull request
+# unless the run is cancelled, so a failed, cancelled or skipped file-size
+# job gives REPO-12 a fail or not_run and `trew report --gate` fails.
+# shellcheck disable=SC2016
+standards_gates_each_pull_request_on_its_jobs() {
+  standards
+  has '    needs: [shellcheck, tests, template, file-size]' &&
+    [ "$(sed -n '/^    if: >-$/,/^    [^ ]/p' "$out" | sed '$d')" = "    if: >-
+      !cancelled()
+      && github.event_name == 'pull_request'" ] &&
+    has '      needs: ${{ toJSON(needs) }}' &&
+    has '      gate: true'
+}
+
 # file_size writes the lines of ci.yml's job `file-size` to $out, as
 # compliance does for its job.
 file_size() {
@@ -114,6 +140,7 @@ the_results_job_its_artifact_and_the_script_are_gone() {
 check "standards.toml is trew/standards/v3" standards_toml_is_v3
 check "each job judges its case or rule" each_job_judges_its_case_or_rule
 check "compliance reads its jobs from every run on main" compliance_reads_its_jobs_from_every_run_on_main
+check "standards gates each pull request on its jobs" standards_gates_each_pull_request_on_its_jobs
 check "file-size runs on main at the index's commit" file_size_runs_on_main_at_the_index_commit
 check "the results job, its artifact and the script are gone" the_results_job_its_artifact_and_the_script_are_gone
 
