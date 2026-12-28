@@ -1,3 +1,42 @@
+In a push, schedule or workflow_dispatch run of `main`, the job compares
+the checked-out commit with its first parent, `HEAD^1`. A squash or merge
+commit is judged as one change; a push of several commits is judged by
+its last commit alone. Any other event or ref fails the job, so a caller
+whose workflow also runs on other events of `main`, such as
+`pull_request_target` or `workflow_run`, leaves those out of the job's
+`if:`. A failed run on `main` marks only that run's `file-size` job
+failed, and blocks no pull request.
+
+trew 0.8.0 or newer gives REPO-12 the job's result when standards.toml
+names the job and the rule:
+
+```toml
+[[job]]
+name = "file-size"
+judges = ["repo-standards/REPO-12"]
+```
+
+and the `compliance` job lists `file-size` in its `needs`, runs when a
+job it needs fails, and passes `needs` to trew:
+
+```yaml
+compliance:
+  needs: [file-size]
+  if: >-
+    !cancelled()
+    && github.event_name != 'pull_request'
+    && github.event_name != 'merge_group'
+    && github.ref == 'refs/heads/main'
+  permissions:
+    contents: read
+  uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
+  with:
+    needs: ${{ toJSON(needs) }}
+```
+
+Without `!cancelled()`, GitHub skips the `compliance` job when
+`file-size` fails, and the report never shows the failure.
+
 # Adopting repo-standards
 
 `repo-standards` is the standard this repository holds in

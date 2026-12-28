@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests bin/file-size, which judges REPO-12. Each case builds a throwaway
-# git repository with a branch main and a branch feature, runs the script on
-# the feature branch against a base commit, and checks its exit status: 0
+# git repository, most with a branch main and a branch feature, runs the
+# script on the checked-out commit against a base commit, such as main or
+# HEAD^1, and checks its exit status: 0
 # when every source file keeps to the limit, 1 when one breaks it, 2 when
 # the script cannot find the merge base. Each refusal has a twin that
 # passes. It prints one line per case and exits 1 when any case fails.
@@ -521,7 +522,9 @@ base='HEAD^1'
 expect "a commit on main that edits a 900-line file and keeps its length passes against HEAD^1" 0
 
 # merge_commit <count> merges, with a merge commit, a branch that takes a
-# 450-line file to <count> lines into a main that moved meanwhile.
+# 450-line file to <count> lines into a main that added a 500-line file
+# meanwhile. That file is in the first parent, so a script that compared
+# with the second parent or with the branch point would name it.
 merge_commit() {
   new_repo
   write crates/a/src/over.rs 450
@@ -530,13 +533,18 @@ merge_commit() {
   write crates/a/src/over.rs "$1"
   commit change
   git switch -q main
-  write crates/a/src/other.rs 10
+  write crates/a/src/other.rs 500
   commit main-moves
   git merge -q --no-ff --no-edit feature
   base='HEAD^1'
 }
 merge_commit 500
 expect "a merge commit on main whose branch grows a 450-line file to 500 fails against its first parent" 1 '"crates/a/src/over.rs": 450 -> 500 lines'
+if grep -qF 'other.rs' <<<"$output"; then
+  fail "the merge commit's failure names only the branch's file" "it names other.rs"
+else
+  echo "ok   the merge commit's failure names only the branch's file"
+fi
 merge_commit 420
 expect "a merge commit on main whose branch shrinks a 450-line file to 420 passes against its first parent" 0
 

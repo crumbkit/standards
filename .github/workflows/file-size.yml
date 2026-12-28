@@ -21,11 +21,13 @@
 # The job compares HEAD with the pull request's base commit, or with
 # merge_group.base_sha in a merge queue, so the checkout fetches the whole
 # history. On a push, schedule or workflow_dispatch run of refs/heads/main
-# it compares HEAD with HEAD^1, its first parent, which judges the newest
-# merge on main; a failed run there fails only that run's job. A caller
+# it compares HEAD with HEAD^1, its first parent, so a squash or merge
+# commit is judged as one change and a push of several commits by its last
+# commit alone; a failed run there fails only that run's job. A caller
 # names that job in a `[[job]]` entry of standards.toml that judges
 # repo-standards/REPO-12, so trew's report from main gets its result. Any
-# other event or ref, pull_request_target included, fails the job.
+# other event or ref, pull_request_target included, fails the job, so a
+# caller that runs on other events of main leaves them out of its `if:`.
 name: File size
 
 on:
