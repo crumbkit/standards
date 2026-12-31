@@ -241,9 +241,10 @@ repository that runs docs-tree with `gate: true` and passes its `standards`
 job no results file gates nothing either: the `docs-tree` job fails when a
 rule fails, but `trew report --gate` fails only when a rule is failing or
 cannot be read. A bound rule with no result is stale, or current when it
-has an in-date review, and neither fails the gate. A broken link then reaches `main` unless the `docs-tree` job is
-itself a required check. With the design above the `docs-tree` job need
-not be a required check, and a repository that made it one can remove it.
+has an in-date review, and neither fails the gate. A broken link then
+reaches `main` unless the `docs-tree` job is itself a required check.
+With the design above the `docs-tree` job need not be a required check,
+and a repository that made it one can remove it.
 
 Keep `!cancelled()` in the `if` of `standards` and `compliance`. Without
 it, GitHub skips both jobs when `docs-tree` fails, and branch protection
