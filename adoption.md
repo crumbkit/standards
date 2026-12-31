@@ -234,13 +234,16 @@ such as one from Dependabot, moves the index to the same commit. Without
 cannot run, and a docs tree that breaks a rule fails the `standards` job
 instead, which branch protection of `main` already requires.
 
-Do not run docs-tree.yml with `gate: true`. The job then fails when a
-rule fails, but it uploads no results file, so the `standards` job never
-sees REPO-6, REPO-8 or REPO-9. `trew report --gate` fails only when a
-rule is failing or cannot be read, and the failure of the `docs-tree` job
-gives no rule a result, so a broken link then reaches `main` unless the
-`docs-tree` job is itself a required check. With the design above the `docs-tree` job need not be a
-required check, and a repository that made it one can remove it.
+Do not run docs-tree.yml with `gate: true`. The job then uploads no
+results file in any run, so the `standards` job above fails at its
+download on every pull request, including one whose docs pass. A
+repository that runs docs-tree with `gate: true` and passes its `standards`
+job no results file gates nothing either: the `docs-tree` job fails when a
+rule fails, but `trew report --gate` fails only when a rule is failing or
+cannot be read, and a bound rule with no result is stale, which the gate
+ignores. A broken link then reaches `main` unless the `docs-tree` job is
+itself a required check. With the design above the `docs-tree` job need
+not be a required check, and a repository that made it one can remove it.
 
 Keep `!cancelled()` in the `if` of `standards` and `compliance`. Without
 it, GitHub skips both jobs when `docs-tree` fails, and branch protection
@@ -468,9 +471,11 @@ these steps instead:
    doc that breaks it.
 2. Bring the docs within the rules in as many pull requests as the work
    needs. Run `bin/docs-tree --gate` on each before you push it.
-3. When the script passes, add `docs-tree` to the `needs` of `standards`
-   and pass it `results-artifact: docs-tree`, as section 7 shows, so that
-   a pull request that breaks a rule fails.
+3. When the script passes, add `docs-tree` to the `needs` of `standards`,
+   add `!cancelled()` to its `if`, and pass it `results-artifact:
+   docs-tree`, as section 7 shows, so that a pull request that breaks a
+   rule fails. A `standards` job that passes GitHub's `needs` document
+   also needs the `[[job]]` entry for `docs-tree` that section 7 shows.
 
 ## When a doc is over its budget
 
