@@ -4,18 +4,27 @@
 # pin moves the check too. It uploads the results as an artifact that
 # trew's compliance.yml reads with `results-artifact`.
 #
-# A caller runs it on every pull request and push to main, and passes its
-# artifact to the compliance job:
+# A caller runs it without `gate` on every pull request and push to main,
+# and passes its artifact to both of its calls of trew's compliance.yml:
+# `standards`, whose `trew report --gate` fails a pull request when a rule
+# fails, and `compliance`, which reports from main:
 #
 #   docs-tree:
 #     permissions:
 #       contents: read
 #     uses: crumbkit/standards/.github/workflows/docs-tree.yml@<commit>
+#
+#   standards:
+#     needs: [docs-tree]
+#     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+#     ...
 #     with:
-#       gate: ${{ github.event_name == 'pull_request' }}
+#       results-artifact: docs-tree
+#       gate: true
 #
 #   compliance:
 #     needs: [docs-tree]
+#     if: ${{ !cancelled() && ... }}
 #     ...
 #     with:
 #       results-artifact: docs-tree
@@ -25,9 +34,11 @@
 # together. The caller's adoption map binds REPO-6, REPO-8 and REPO-9,
 # because trew refuses results for a rule the map does not bind.
 #
-# With `gate: true`, the job fails when a rule fails, and uploads nothing.
-# Without it, the job fails only when the index names no commit or the
-# script cannot run.
+# Without `gate`, the job fails only when the index names no commit or the
+# script cannot run. With `gate: true`, the job fails when a rule fails and
+# uploads nothing, so trew's gate never sees the three rules: `trew report
+# --gate` fails only for a failing or unreadable rule, and this job's
+# failure gives no rule a result. A caller therefore leaves `gate` unset.
 name: Docs tree
 
 on:
@@ -36,7 +47,8 @@ on:
       gate:
         description: >-
           True fails the job when REPO-6, REPO-8 or REPO-9 fails, and
-          uploads no results.
+          uploads no results, so trew's gate cannot read the rules. Leave
+          it false and pass the artifact to trew's compliance.yml.
         type: boolean
         default: false
       index:

@@ -79,7 +79,7 @@ checks = ["review"]
 [[binding]]
 rule = "REPO-6"
 owners = ["DOCS.md", "AGENTS.md"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`; the review of a pull request that changes DOCS.md checks that each line says what its doc covers"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, whose results `trew report --gate` reads in the `standards` job on every pull request; the review of a pull request that changes DOCS.md checks that each line says what its doc covers"]
 
 [[binding]]
 rule = "REPO-7"
@@ -89,12 +89,12 @@ checks = ["`trew report` in the `compliance` job of .github/workflows/ci.yml"]
 [[binding]]
 rule = "REPO-8"
 owners = ["DOCS.md", "docs/"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, whose results `trew report --gate` reads in the `standards` job on every pull request"]
 
 [[binding]]
 rule = "REPO-9"
 owners = ["DOCS.md", "docs/"]
-checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, on every pull request and push to `main`"]
+checks = ["crumbkit/standards' docs-tree.yml in the `docs-tree` job of .github/workflows/ci.yml, whose results `trew report --gate` reads in the `standards` job on every pull request"]
 
 [[binding]]
 rule = "REPO-10"
@@ -192,21 +192,32 @@ docs-tree.yml. Its results file names all three, and trew refuses a
 results file that names a rule the adoption map does not bind, or one it
 opts out of.
 
-Call this repository's docs-tree.yml from a job that runs on every pull
-request and every push to `main`, and pass its artifact to the job that
-publishes trew's report:
+Call this repository's docs-tree.yml without `gate` from a job that runs
+on every pull request and every push to `main`. It then uploads its
+results file in every run. Pass that file to both calls of trew's
+compliance.yml: the `standards` job of step 4, whose `trew report --gate`
+fails the pull request when REPO-6, REPO-8 or REPO-9 fails, and the job
+that publishes trew's report from `main`:
 
 ```yaml
 docs-tree:
   permissions:
     contents: read
   uses: crumbkit/standards/.github/workflows/docs-tree.yml@<commit>
+
+standards:
+  needs: [docs-tree]
+  if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+  permissions:
+    contents: read
+  uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
   with:
-    gate: ${{ github.event_name == 'pull_request' }}
+    results-artifact: docs-tree
+    gate: true
 
 compliance:
   needs: [docs-tree]
-  if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
   permissions:
     contents: read
   uses: crumbkit/trew/.github/workflows/compliance.yml@<trew commit>
@@ -218,16 +229,45 @@ compliance:
 names. The workflow runs `bin/docs-tree` from the commit the index names,
 so moving the index moves the check, and the job fails when that commit
 predates `bin/docs-tree`. A pull request that moves the `uses:` commit,
-such as one from Dependabot, moves the index to the same commit. With
-`gate: true` the job fails when REPO-6, REPO-8 or REPO-9 fails, and
-uploads nothing. Without it, the job uploads the results file, which trew
-reports. Add the `docs-tree` job to the checks that branch protection of
-`main` requires.
+such as one from Dependabot, moves the index to the same commit. Without
+`gate`, the job fails only when the index names no commit or the script
+cannot run, and a docs tree that breaks a rule fails the `standards` job
+instead, which branch protection of `main` already requires.
+
+Do not run docs-tree.yml with `gate: true`. The job then uploads no
+results file in any run, so the `standards` job above fails at its
+download on every pull request, including one whose docs pass. A
+repository that runs docs-tree with `gate: true` and passes its `standards`
+job no results file gates nothing either: the `docs-tree` job fails when a
+rule fails, but `trew report --gate` fails only when a rule is failing or
+cannot be read. A bound rule with no result is stale, or current when it
+has an in-date review, and neither fails the gate. A broken link then
+reaches `main` unless the `docs-tree` job is itself a required check.
+With the design above the `docs-tree` job need not be a required check,
+and a repository that made it one can remove it.
+
+Keep `!cancelled()` in the `if` of `standards` and `compliance`. Without
+it, GitHub skips both jobs when `docs-tree` fails, and branch protection
+counts a skipped required check as passed. With it, the `standards` job
+runs, finds no results file and fails.
+
+A repository that passes GitHub's `needs` document to compliance.yml,
+with `needs: ${{ toJSON(needs) }}`, gives the `docs-tree` job a `[[job]]`
+entry in standards.toml that judges nothing, because compliance.yml fails
+when a job of `needs` has no entry, and the three rules take their
+results from the file:
+
+```toml
+[[job]]
+name = "docs-tree"
+judges = []
+```
 
 trew's compliance.yml reads one results artifact. A repository that
 already passes one lists `docs-tree` in the `needs` of the job that
 uploads it, downloads the `docs-tree` artifact into the same folder, and
-uploads both files as its one artifact.
+uploads both files as its one artifact, which it passes to both
+`standards` and `compliance`.
 
 The script reads two folder names only. It counts a folder's README.md as
 the folder's doc, and leaves out decision records only under
@@ -425,13 +465,18 @@ a Dependabot check, so REPO-8 and REPO-9 take none. They are adopted in
 these steps instead:
 
 1. Write DOCS.md, bind REPO-6, REPO-8 and REPO-9 as section 2 shows, and
-   call docs-tree.yml with `gate: false` on every run. Pull requests pass.
-   The compliance report from `main` shows each failing rule, and the log
-   of the `docs-tree` job names each doc that breaks it.
+   call docs-tree.yml without `gate` on every run, as section 7 shows,
+   but pass its artifact only to the `compliance` job on `main`, not to
+   `standards`. Pull requests pass. The compliance report from `main`
+   shows each failing rule, and the log of the `docs-tree` job names each
+   doc that breaks it.
 2. Bring the docs within the rules in as many pull requests as the work
    needs. Run `bin/docs-tree --gate` on each before you push it.
-3. When the script passes, set `gate` as section 7 shows, so that a pull
-   request that breaks a rule fails.
+3. When the script passes, add `docs-tree` to the `needs` of `standards`,
+   add `!cancelled()` to its `if`, and pass it `results-artifact:
+   docs-tree`, as section 7 shows, so that a pull request that breaks a
+   rule fails. A `standards` job that passes GitHub's `needs` document
+   also needs the `[[job]]` entry for `docs-tree` that section 7 shows.
 
 ## When a doc is over its budget
 
