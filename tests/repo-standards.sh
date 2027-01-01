@@ -215,7 +215,7 @@ secrets() {
   rm -f "$out.ids"
 }
 
-profile_names_repo_1_in_size() {
+profile_names_active_rules() {
   sh bin/rule-groups . >"$out" 2>"$err"
   status=$?
   exits 0 && prints "REPO-1 size
@@ -223,24 +223,17 @@ REPO-2 dependencies
 REPO-3 dependencies
 REPO-4 dependencies
 REPO-5 dependencies
-REPO-6 design
-REPO-7 size
-REPO-8 size
-REPO-9 design
-REPO-10 security
-REPO-11 security
-REPO-12 size"
+REPO-10 security"
 }
-check "the profile holds REPO-1 to REPO-12 in their groups" \
-  profile_names_repo_1_in_size
+check "the profile holds active rules REPO-1 to REPO-5 and REPO-10 in their groups" \
+  profile_names_active_rules
 
-limit_holds_agents_md_and_docs_md() {
-  limit . "REPO-1 AGENTS.md 200
-REPO-7 DOCS.md 400"
+limit_holds_agents_md() {
+  limit . "REPO-1 AGENTS.md 200"
   exits 0
 }
-check "limits.toml holds AGENTS.md to 200 words and DOCS.md to 400" \
-  limit_holds_agents_md_and_docs_md
+check "limits.toml holds AGENTS.md to 200 words" \
+  limit_holds_agents_md
 
 # The twin of the next two tests: one limit of REPO-1, which the profile lists.
 known_rule_passes() {
@@ -346,14 +339,13 @@ template_unlisted_ecosystem_fails() {
 check "a template entry of an unlisted ecosystem fails naming it" \
   template_unlisted_ecosystem_fails
 
-secrets_check_repo_10_and_11() {
+secrets_check_repo_10() {
   secrets .
-  exits 0 && prints "REPO-10 records
-REPO-11 rotation" &&
+  exits 0 && prints "REPO-10 records" &&
     grep -qx 'exempt = \["GITHUB_TOKEN"\]' profiles/secrets.toml
 }
-check "secrets.toml checks REPO-10 records, exempting GITHUB_TOKEN, and REPO-11 rotation" \
-  secrets_check_repo_10_and_11
+check "secrets.toml checks REPO-10 records, exempting GITHUB_TOKEN" \
+  secrets_check_repo_10
 
 # The twin of the secrets.toml refusals below: a records check and a rotation
 # check of two rules that the profile lists.

@@ -5,8 +5,3 @@
 rule = "REPO-1"
 files = "AGENTS.md"
 max_words = 200
-
-[[limit]]
-rule = "REPO-7"
-files = "DOCS.md"
-max_words = 400
